@@ -338,6 +338,24 @@ class SoundEngine {
     this.playRetroMenuConfirm();
   }
 
+  playRadioSquelch() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.noiseBuffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(1900, t);
+    filter.Q.value = 3.2;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.14, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
+    noise.connect(filter).connect(gain).connect(this.sfxGain);
+    noise.start(t);
+    noise.stop(t + 0.1);
+  }
+
   playRetroMenuMove() {
     // Never create AudioContext on hover before a user gesture
     if (!this.isReady()) return;

@@ -17,6 +17,7 @@ import { generateModularEncounters } from './encounterDirector.js';
 import { getSurvivalVantage } from './railPaths.js';
 import { resolveCircleAgainstColliders, steerAroundObstacles } from './collisions.js';
 import { generateRunSeed } from './prng.js';
+import { getStoryTransmission } from '../shared/storyData.js';
 
 export class GameEngine {
   constructor({
@@ -221,7 +222,18 @@ export class GameEngine {
     this.prewarmShaders();
     this.emitHud(true);
     soundEngine.startAmbientDrone();
+    if (this.mode === 'campaign') {
+      this.triggerRadio(this.levelId, 'intro');
+    }
     this.rafId = requestAnimationFrame(this._tick);
+  }
+
+  triggerRadio(levelId, beat) {
+    const msg = getStoryTransmission(levelId, beat);
+    if (msg && this.callbacks.onRadio) {
+      soundEngine.playRadioSquelch();
+      this.callbacks.onRadio(msg);
+    }
   }
 
   _setupEnvironmentMap() {
@@ -401,6 +413,7 @@ export class GameEngine {
     if (this.callbacks.onBanner) {
       this.callbacks.onBanner(`${levelMeta.code} // ${levelMeta.title.toUpperCase()}`);
     }
+    this.triggerRadio(levelMeta.id, 'intro');
   }
 
   _onResize = () => {
@@ -736,6 +749,9 @@ export class GameEngine {
         encounter.isBossEncounter ? `WARNING // ${encounter.title}` : encounter.title
       );
     }
+    if (encounter.isBossEncounter || this.nextEncounterIdx === this.rail.encounters.length - 1) {
+      this.triggerRadio(this.levelId, 'finale');
+    }
   }
 
   spawnSurvivalWave() {
@@ -912,6 +928,7 @@ export class GameEngine {
             if (this.callbacks.onBanner) {
               this.callbacks.onBanner('CHECKPOINT SAVED // +28 HP');
             }
+            this.triggerRadio(this.levelId, 'checkpoint');
           } else {
             this.health = Math.min(this.maxHealth, this.health + 16);
             if (this.nextEncounterIdx < this.rail.encounters.length && this.callbacks.onBanner) {
