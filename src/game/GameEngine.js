@@ -17,7 +17,6 @@ import { generateModularEncounters } from './encounterDirector.js';
 import { getSurvivalVantage } from './railPaths.js';
 import { resolveCircleAgainstColliders, steerAroundObstacles } from './collisions.js';
 import { generateRunSeed } from './prng.js';
-import { getStoryTransmission } from '../shared/storyData.js';
 
 export class GameEngine {
   constructor({
@@ -79,9 +78,6 @@ export class GameEngine {
     this.hemiLight = new THREE.HemisphereLight(0xb8cef0, 0x4d4740, 1.35);
     this.scene.add(this.hemiLight);
 
-    // Lightweight procedural IBL environment map for crisp metallic/glass reflections
-    this._setupEnvironmentMap();
-
     this.dirLight = new THREE.DirectionalLight(0xdde8ff, 1.65);
     this.dirLight.position.set(16, 28, 18);
     this.dirLight.castShadow = this.settings.graphicsQuality !== 'low';
@@ -105,7 +101,6 @@ export class GameEngine {
     this.railState = 'moving';
     this.clearingTimer = 0;
     this.currentSpeed = 0;
-    this.movingSkirmishCooldown = 4.5;
 
     if (mode === 'campaign') {
       const levelMeta =
@@ -223,47 +218,7 @@ export class GameEngine {
     this.prewarmShaders();
     this.emitHud(true);
     soundEngine.startAmbientDrone();
-    if (this.mode === 'campaign') {
-      this.triggerRadio(this.levelId, 'intro');
-    }
     this.rafId = requestAnimationFrame(this._tick);
-  }
-
-  triggerRadio(levelId, beat) {
-    const msg = getStoryTransmission(levelId, beat);
-    if (msg && this.callbacks.onRadio) {
-      soundEngine.playRadioSquelch();
-      this.callbacks.onRadio(msg);
-    }
-  }
-
-  _setupEnvironmentMap() {
-    try {
-      const pmrem = new THREE.PMREMGenerator(this.renderer);
-      const envScene = new THREE.Scene();
-      envScene.background = new THREE.Color(0x283446);
-      const sky = new THREE.Mesh(
-        new THREE.SphereGeometry(10, 12, 8),
-        new THREE.MeshBasicMaterial({ color: 0x6a82a6, side: THREE.BackSide })
-      );
-      const ground = new THREE.Mesh(
-        new THREE.PlaneGeometry(20, 20),
-        new THREE.MeshBasicMaterial({ color: 0x2a2622 })
-      );
-      ground.rotation.x = -Math.PI / 2;
-      ground.position.y = -2;
-      envScene.add(sky, ground);
-      this.envRT = pmrem.fromScene(envScene, 0.04);
-      this.scene.environment = this.envRT.texture;
-      this.scene.environmentIntensity = 0.45;
-      sky.geometry.dispose();
-      sky.material.dispose();
-      ground.geometry.dispose();
-      ground.material.dispose();
-      pmrem.dispose();
-    } catch {
-      // Safe fallback if headless
-    }
   }
 
   prewarmShaders() {
@@ -383,7 +338,6 @@ export class GameEngine {
     this.railState = 'moving';
     this.clearingTimer = 0;
     this.currentSpeed = 0;
-    this.movingSkirmishCooldown = 4.5;
     this.nextEncounterIdx = startEncIdx;
     this.activeEncounter = null;
     this.basePos.copy(this.rail.curve.getPointAt(this.railT));
@@ -415,7 +369,6 @@ export class GameEngine {
     if (this.callbacks.onBanner) {
       this.callbacks.onBanner(`${levelMeta.code} // ${levelMeta.title.toUpperCase()}`);
     }
-    this.triggerRadio(levelMeta.id, 'intro');
   }
 
   _onResize = () => {
@@ -683,20 +636,6 @@ export class GameEngine {
       return true;
     }
 
-    // Boss Phase 2 Enrage at 50% HP
-    if (zombie.spec.isBoss && !zombie.enraged && zombie.hp <= zombie.maxHp * 0.5) {
-      zombie.enraged = true;
-      zombie.speed *= 1.32;
-      if (this.callbacks.onBanner) {
-        this.callbacks.onBanner(`WARNING // ${zombie.spec.label.toUpperCase()} ENRAGED!`);
-      }
-      soundEngine.playZombieGroan(true);
-      const flankL = zombie.root.position.clone().add(new THREE.Vector3(-3.2, 0, 1.5));
-      const flankR = zombie.root.position.clone().add(new THREE.Vector3(3.2, 0, 1.5));
-      this.pendingSpawns.push({ delay: 0.4, typeId: 'runner', worldPos: flankL, encounterId: zombie.encounterId, hpMult: 1.0 });
-      this.pendingSpawns.push({ delay: 0.9, typeId: 'runner', worldPos: flankR, encounterId: zombie.encounterId, hpMult: 1.0 });
-    }
-
     const resistance = zombie.spec.isBoss ? 0.25 : zombie.typeId === 'tank' ? 0.45 : 1.0;
     if (Math.random() < staggerPower * resistance) {
       zombie.state = 'staggered';
@@ -764,9 +703,6 @@ export class GameEngine {
       this.callbacks.onBanner(
         encounter.isBossEncounter ? `WARNING // ${encounter.title}` : encounter.title
       );
-    }
-    if (encounter.isBossEncounter || this.nextEncounterIdx === this.rail.encounters.length - 1) {
-      this.triggerRadio(this.levelId, 'finale');
     }
   }
 
@@ -914,19 +850,6 @@ export class GameEngine {
           this.baseLookAt.lerp(nextEnc.lookTarget, 1 - distToEnc / 0.018);
         }
 
-        // Occasional moving-rail skirmishers while advancing between zones
-        this.movingSkirmishCooldown -= dt;
-        if (this.movingSkirmishCooldown <= 0 && distToEnc > 0.05 && this.zombies.length < 4) {
-          this.movingSkirmishCooldown = 6.5;
-          const aheadPt = this.rail.curve.getPointAt(Math.min(0.98, this.railT + 0.09));
-          this.spawnZombie(
-            Math.random() < 0.45 ? 'runner' : 'walker',
-            new THREE.Vector3(aheadPt.x + (Math.random() - 0.5) * 3.0, 0, aheadPt.z),
-            null,
-            this.levelMeta?.difficultyMult || 1.0
-          );
-        }
-
         if (nextEnc && this.railT >= nextEnc.t) {
           this.railT = nextEnc.t;
           this.beginEncounter(nextEnc);
@@ -957,7 +880,6 @@ export class GameEngine {
             if (this.callbacks.onBanner) {
               this.callbacks.onBanner('CHECKPOINT SAVED // +28 HP');
             }
-            this.triggerRadio(this.levelId, 'checkpoint');
           } else {
             this.health = Math.min(this.maxHealth, this.health + 16);
             if (this.nextEncounterIdx < this.rail.encounters.length && this.callbacks.onBanner) {
@@ -1256,10 +1178,6 @@ export class GameEngine {
     this.zombieFactory.dispose();
     this.weaponModel.dispose();
     this.particles.dispose();
-    if (this.envRT) {
-      this.envRT.dispose();
-      this.envRT = null;
-    }
     this.renderer.dispose();
   }
 }

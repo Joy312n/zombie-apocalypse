@@ -50,7 +50,6 @@ export function GameCanvas({
     boss: null
   });
   const [banner, setBanner] = useState('');
-  const [radioMsg, setRadioMsg] = useState(null);
   const [damageFlash, setDamageFlash] = useState(0);
 
   const callbacksRef = useRef({
@@ -77,7 +76,6 @@ export function GameCanvas({
     if (!canvas) return undefined;
 
     let bannerTimer = null;
-    let radioTimer = null;
     let damageTimer = null;
 
     const engine = new GameEngine({
@@ -101,11 +99,6 @@ export function GameCanvas({
           setBanner(text);
           clearTimeout(bannerTimer);
           bannerTimer = setTimeout(() => setBanner(''), 2800);
-        },
-        onRadio: (msg) => {
-          setRadioMsg(msg);
-          clearTimeout(radioTimer);
-          radioTimer = setTimeout(() => setRadioMsg(null), 4800);
         },
         onPlayerHurt: () => {
           setDamageFlash(0.85);
@@ -147,7 +140,6 @@ export function GameCanvas({
 
     return () => {
       clearTimeout(bannerTimer);
-      clearTimeout(radioTimer);
       clearTimeout(damageTimer);
       engine.dispose();
       engineRef.current = null;
@@ -215,7 +207,6 @@ export function GameCanvas({
           hud={hud}
           mode={mode}
           banner={banner}
-          radioMsg={radioMsg}
           damageFlash={damageFlash}
           showFps={settings.showFps}
           audioReady={audioReady}

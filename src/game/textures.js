@@ -47,20 +47,6 @@ export class TextureLibrary {
     return tex;
   }
 
-  getBump(key, options = {}) {
-    const cacheKey = `bump:${key}:${options.repeatX || 1}:${options.repeatY || 1}`;
-    if (this.cache.has(cacheKey)) {
-      return this.cache.get(cacheKey);
-    }
-    const baseTex = this.get(key, options);
-    // Reuse the grayscale-compatible CanvasTexture as a lightweight bumpMap (linear space)
-    const bump = baseTex.clone();
-    bump.colorSpace = THREE.NoColorSpace;
-    bump.needsUpdate = true;
-    this.cache.set(cacheKey, bump);
-    return bump;
-  }
-
   generate(key, options) {
     switch (key) {
       case 'asphalt': {

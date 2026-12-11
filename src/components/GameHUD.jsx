@@ -7,7 +7,7 @@ function formatTime(sec) {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
-export function GameHUD({ hud, mode, banner, radioMsg, damageFlash, showFps, audioReady, onPause }) {
+export function GameHUD({ hud, mode, banner, damageFlash, showFps, audioReady, onPause }) {
   const hpPct = Math.max(0, Math.min(100, (hud.health / hud.maxHealth) * 100));
   const weapon = WEAPONS[hud.weaponId] || WEAPONS.pistol;
 
@@ -89,29 +89,9 @@ export function GameHUD({ hud, mode, banner, radioMsg, damageFlash, showFps, aud
         </div>
 
         {/* Top-Center Unobtrusive Notification Banner (never covers zombies or center crosshair) */}
-        {(banner || radioMsg || !audioReady) && (
+        {(banner || !audioReady) && (
           <div className={`hud-top-banner-stack ${hud.boss ? 'below-boss' : ''}`}>
             {banner && <div className="hud-top-banner">{banner}</div>}
-            {radioMsg && (
-              <div
-                style={{
-                  background: 'rgba(10, 14, 20, 0.9)',
-                  border: '1px solid rgba(76, 201, 240, 0.5)',
-                  borderRadius: '10px',
-                  padding: '0.45rem 0.95rem',
-                  maxWidth: 'min(520px, 86vw)',
-                  fontSize: '0.82rem',
-                  lineHeight: 1.35,
-                  color: '#dce6f2',
-                  boxShadow: '0 6px 20px rgba(0,0,0,0.55)'
-                }}
-              >
-                <strong style={{ color: '#4cc9f0', marginRight: '0.45rem' }}>
-                  [{radioMsg.speaker}]:
-                </strong>
-                {radioMsg.text}
-              </div>
-            )}
             {!audioReady && (
               <div className="hud-audio-hint">
                 Click anywhere or press any key on PC to enable audio
