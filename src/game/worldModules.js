@@ -33,38 +33,50 @@ function createSharedAssetPack(envType, textureLib, quality) {
     asphalt: trackMat(
       new THREE.MeshStandardMaterial({
         map: textureLib.get('asphalt', { repeatX: 1, repeatY: 4 }),
-        roughness: 0.88
+        bumpMap: textureLib.getBump('asphalt', { repeatX: 1, repeatY: 4 }),
+        bumpScale: 0.04,
+        roughness: 0.86
       })
     ),
     concrete: trackMat(
       new THREE.MeshStandardMaterial({
         map: textureLib.get('concrete', { repeatX: 2, repeatY: 2 }),
-        roughness: 0.82
+        bumpMap: textureLib.getBump('concrete', { repeatX: 2, repeatY: 2 }),
+        bumpScale: 0.035,
+        roughness: 0.8
       })
     ),
     facade: trackMat(
       new THREE.MeshStandardMaterial({
         map: textureLib.get('facade', { repeatX: 2, repeatY: 2 }),
-        roughness: 0.8
+        bumpMap: textureLib.getBump('facade', { repeatX: 2, repeatY: 2 }),
+        bumpScale: 0.05,
+        roughness: 0.76
       })
     ),
     brick: trackMat(
       new THREE.MeshStandardMaterial({
         map: textureLib.get('brick', { repeatX: 2, repeatY: 2 }),
-        roughness: 0.86
+        bumpMap: textureLib.getBump('brick', { repeatX: 2, repeatY: 2 }),
+        bumpScale: 0.06,
+        roughness: 0.84
       })
     ),
     siding: trackMat(
       new THREE.MeshStandardMaterial({
         map: textureLib.get('suburbSiding', { repeatX: 2, repeatY: 2 }),
-        roughness: 0.82
+        bumpMap: textureLib.getBump('suburbSiding', { repeatX: 2, repeatY: 2 }),
+        bumpScale: 0.04,
+        roughness: 0.8
       })
     ),
     rust: trackMat(
       new THREE.MeshStandardMaterial({
         map: textureLib.get('rustMetal', { repeatX: 1, repeatY: 1 }),
-        metalness: 0.42,
-        roughness: 0.58
+        bumpMap: textureLib.getBump('rustMetal', { repeatX: 1, repeatY: 1 }),
+        bumpScale: 0.05,
+        metalness: 0.48,
+        roughness: 0.54
       })
     ),
     grass: trackMat(

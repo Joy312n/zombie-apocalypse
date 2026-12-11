@@ -78,6 +78,9 @@ export class GameEngine {
     this.hemiLight = new THREE.HemisphereLight(0xb8cef0, 0x4d4740, 1.35);
     this.scene.add(this.hemiLight);
 
+    // Lightweight procedural IBL environment map for crisp metallic/glass reflections
+    this._setupEnvironmentMap();
+
     this.dirLight = new THREE.DirectionalLight(0xdde8ff, 1.65);
     this.dirLight.position.set(16, 28, 18);
     this.dirLight.castShadow = this.settings.graphicsQuality !== 'low';
@@ -219,6 +222,35 @@ export class GameEngine {
     this.emitHud(true);
     soundEngine.startAmbientDrone();
     this.rafId = requestAnimationFrame(this._tick);
+  }
+
+  _setupEnvironmentMap() {
+    try {
+      const pmrem = new THREE.PMREMGenerator(this.renderer);
+      const envScene = new THREE.Scene();
+      envScene.background = new THREE.Color(0x283446);
+      const sky = new THREE.Mesh(
+        new THREE.SphereGeometry(10, 12, 8),
+        new THREE.MeshBasicMaterial({ color: 0x6a82a6, side: THREE.BackSide })
+      );
+      const ground = new THREE.Mesh(
+        new THREE.PlaneGeometry(20, 20),
+        new THREE.MeshBasicMaterial({ color: 0x2a2622 })
+      );
+      ground.rotation.x = -Math.PI / 2;
+      ground.position.y = -2;
+      envScene.add(sky, ground);
+      this.envRT = pmrem.fromScene(envScene, 0.04);
+      this.scene.environment = this.envRT.texture;
+      this.scene.environmentIntensity = 0.45;
+      sky.geometry.dispose();
+      sky.material.dispose();
+      ground.geometry.dispose();
+      ground.material.dispose();
+      pmrem.dispose();
+    } catch {
+      // Safe fallback if headless
+    }
   }
 
   prewarmShaders() {
@@ -1178,6 +1210,10 @@ export class GameEngine {
     this.zombieFactory.dispose();
     this.weaponModel.dispose();
     this.particles.dispose();
+    if (this.envRT) {
+      this.envRT.dispose();
+      this.envRT = null;
+    }
     this.renderer.dispose();
   }
 }
