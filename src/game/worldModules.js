@@ -882,8 +882,8 @@ function buildModuleMeshAndColliders(blueprint, cursor, assets, rng, nextHazardI
     registerVehicle(7.2, -10, -0.15, carStyle);
     registerVehicle(-7.8, -19, -0.1, carStyle);
     registerVehicle(7.6, -20, 0.12, carStyle);
-    registerBarrier(-shift * 1.1, -15, 0.25);
-    registerHazardBarrel(shift > 0 ? -4.5 : 4.5, -16);
+    registerBarrier(-shift * 1.65, -15, 0.25);
+    registerHazardBarrel(shift > 0 ? -5.0 : 5.0, -16);
   } else if (blueprint.type === 't_junction') {
     registerVehicle(-8.5, -12, 1.35, envType === 'military' ? 'humvee' : 'sedan');
     registerVehicle(8.8, -15, -1.3, 'sedan');
