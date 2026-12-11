@@ -17,42 +17,62 @@ const MODULE_TITLES = {
 };
 
 /**
- * Validates and adjusts a spawn coordinate so it never clips inside solid obstacles
- * and always maintains a fair minimum distance (>= 10.5m) from the player's stop anchor.
+ * Computes camera forward & right unit vectors in XZ plane at an encounter stop.
  */
-function validateSpawnPosition(rawX, rawZ, stopPos, lookTarget, colliders) {
-  const pos = new THREE.Vector3(rawX, 0, rawZ);
+export function getCameraBasisXZ(stopPos, lookTarget) {
+  const fx = lookTarget.x - stopPos.x;
+  const fz = lookTarget.z - stopPos.z;
+  const len = Math.hypot(fx, fz) || 1;
+  const fwd = { x: fx / len, z: fz / len };
+  const right = { x: -fwd.z, z: fwd.x };
+  return { fwd, right };
+}
 
-  const settle = () => {
-    for (let k = 0; k < 3; k += 1) {
-      resolveCircleAgainstColliders(pos, 0.72, colliders);
-    }
+/**
+ * Validates and clamps a candidate spawn coordinate strictly inside the player's
+ * forward-facing camera FOV cone (never behind, never too close, never outside
+ * reasonable horizontal aiming arc, and never inside solid obstacles).
+ */
+export function validateSpawnInForwardCone(
+  rawX,
+  rawZ,
+  stopPos,
+  lookTarget,
+  colliders,
+  { maxHalfAngleDeg = 30, minFwd = 10.2, maxFwd = 22.0, maxSide = 6.2 } = {}
+) {
+  const { fwd, right } = getCameraBasisXZ(stopPos, lookTarget);
+  const tanMax = Math.tan((maxHalfAngleDeg * Math.PI) / 180);
+
+  const clampIntoCone = (pos) => {
+    const dx = pos.x - stopPos.x;
+    const dz = pos.z - stopPos.z;
+    let fwdDist = dx * fwd.x + dz * fwd.z;
+    let side = dx * right.x + dz * right.z;
+
+    fwdDist = Math.max(minFwd, Math.min(maxFwd, fwdDist));
+    const allowedSide = Math.min(maxSide, fwdDist * tanMax);
+    side = Math.max(-allowedSide, Math.min(allowedSide, side));
+
+    pos.x = stopPos.x + fwd.x * fwdDist + right.x * side;
+    pos.z = stopPos.z + fwd.z * fwdDist + right.z * side;
   };
 
-  settle();
+  const pos = new THREE.Vector3(rawX, 0, rawZ);
+  clampIntoCone(pos);
 
-  const dx = pos.x - stopPos.x;
-  const dz = pos.z - stopPos.z;
-  const dist = Math.hypot(dx, dz);
-  const minDist = 10.5;
-  if (dist < minDist) {
-    const nx = dist > 0.01 ? dx / dist : 0;
-    const nz = dist > 0.01 ? dz / dist : -1;
-    pos.x = stopPos.x + nx * (minDist + 0.5);
-    pos.z = stopPos.z + nz * (minDist + 0.5);
-    settle();
+  for (let pass = 0; pass < 3; pass += 1) {
+    resolveCircleAgainstColliders(pos, 0.72, colliders);
+    clampIntoCone(pos);
   }
 
-  // Final safety check: if still wedged between adjacent colliders or too close, place along clear forward sightline
-  const finalDist = Math.hypot(pos.x - stopPos.x, pos.z - stopPos.z);
-  const stillWedged = resolveCircleAgainstColliders({ x: pos.x, z: pos.z }, 0.5, colliders);
-  if (stillWedged || finalDist < 9.8) {
-    const fx = lookTarget.x - stopPos.x;
-    const fz = lookTarget.z - stopPos.z;
-    const flen = Math.hypot(fx, fz) || 1;
-    pos.x = stopPos.x + (fx / flen) * 12.0;
-    pos.z = stopPos.z + (fz / flen) * 12.0;
-    settle();
+  // Final check if wedged against an obstacle along the cone edge -> shift to clear road center
+  const wedged = resolveCircleAgainstColliders({ x: pos.x, z: pos.z }, 0.48, colliders);
+  if (wedged) {
+    pos.x = stopPos.x + fwd.x * 13.5;
+    pos.z = stopPos.z + fwd.z * 13.5;
+    resolveCircleAgainstColliders(pos, 0.72, colliders);
+    clampIntoCone(pos);
   }
 
   return pos;
@@ -102,7 +122,8 @@ function chooseZombieTypeForPattern(pattern, slotIdx, totalCount, difficultyMult
 }
 
 /**
- * Generates varied, environment-reactive encounters across all stitched road modules.
+ * Generates varied, environment-reactive encounters strictly inside the fixed
+ * forward-facing camera cone for every stitched module.
  */
 export function generateModularEncounters(modularWorld, levelConfig) {
   const rng = createRng((modularWorld.seed ^ 0x9e3779b9) >>> 0);
@@ -125,14 +146,14 @@ export function generateModularEncounters(modularWorld, levelConfig) {
     const spawns = [];
 
     if (isFinale && levelConfig.boss) {
-      // Handcrafted boss anchor in finale plaza + varied support waves
       const bossAnchor = mod.worldSpawns[0] || anchors[0];
-      const bossPos = validateSpawnPosition(
+      const bossPos = validateSpawnInForwardCone(
         bossAnchor.x,
         bossAnchor.z,
         stopPos,
         mod.worldLookTarget,
-        colliders
+        colliders,
+        { maxHalfAngleDeg: 14, minFwd: 13.5, maxFwd: 19.0, maxSide: 2.5 }
       );
       spawns.push({
         type: levelConfig.boss,
@@ -143,9 +164,9 @@ export function generateModularEncounters(modularWorld, levelConfig) {
 
       for (let s = 1; s < scaledCount; s += 1) {
         const anchor = anchors[s % anchors.length];
-        const pos = validateSpawnPosition(
-          anchor.x + rng.range(-1.2, 1.2),
-          anchor.z + rng.range(-1.2, 1.2),
+        const pos = validateSpawnInForwardCone(
+          anchor.x + rng.range(-1.1, 1.1),
+          anchor.z + rng.range(-1.1, 1.1),
           stopPos,
           mod.worldLookTarget,
           colliders
@@ -159,23 +180,30 @@ export function generateModularEncounters(modularWorld, levelConfig) {
         });
       }
     } else if (isFinale) {
-      // Non-boss level climax: double-heavy siege + flanking horde
       const primary = anchors[0];
       const secondary = anchors[1 % anchors.length];
       spawns.push({
         type: 'tank',
-        worldPos: validateSpawnPosition(primary.x, primary.z, stopPos, mod.worldLookTarget, colliders),
+        worldPos: validateSpawnInForwardCone(
+          primary.x,
+          primary.z,
+          stopPos,
+          mod.worldLookTarget,
+          colliders,
+          { maxHalfAngleDeg: 22, minFwd: 12.5, maxFwd: 19.5, maxSide: 4.0 }
+        ),
         delay: 0.3,
         hpMult: diff * 1.15
       });
       spawns.push({
         type: levelConfig.miniBoss || 'tank',
-        worldPos: validateSpawnPosition(
+        worldPos: validateSpawnInForwardCone(
           secondary.x,
           secondary.z,
           stopPos,
           mod.worldLookTarget,
-          colliders
+          colliders,
+          { maxHalfAngleDeg: 24, minFwd: 12.5, maxFwd: 19.5, maxSide: 4.5 }
         ),
         delay: 1.4,
         hpMult: diff * 1.15
@@ -184,9 +212,9 @@ export function generateModularEncounters(modularWorld, levelConfig) {
         const anchor = anchors[s % anchors.length];
         spawns.push({
           type: chooseZombieTypeForPattern('pincer_flank', s, scaledCount, diff, rng),
-          worldPos: validateSpawnPosition(
-            anchor.x + rng.range(-1.1, 1.1),
-            anchor.z + rng.range(-1.1, 1.1),
+          worldPos: validateSpawnInForwardCone(
+            anchor.x + rng.range(-1.0, 1.0),
+            anchor.z + rng.range(-1.0, 1.0),
             stopPos,
             mod.worldLookTarget,
             colliders
@@ -198,9 +226,9 @@ export function generateModularEncounters(modularWorld, levelConfig) {
     } else {
       for (let s = 0; s < scaledCount; s += 1) {
         const anchor = anchors[s % anchors.length];
-        const pos = validateSpawnPosition(
-          anchor.x + rng.range(-1.1, 1.1),
-          anchor.z + rng.range(-1.1, 1.1),
+        const pos = validateSpawnInForwardCone(
+          anchor.x + rng.range(-1.0, 1.0),
+          anchor.z + rng.range(-1.0, 1.0),
           stopPos,
           mod.worldLookTarget,
           colliders
@@ -210,7 +238,6 @@ export function generateModularEncounters(modularWorld, levelConfig) {
             ? levelConfig.miniBoss
             : chooseZombieTypeForPattern(pattern, s, scaledCount, diff, rng);
 
-        // Staggered timing: surprise heavy arrives slightly later
         const baseDelay = s === 0 ? 0.15 : s * rng.range(0.48, 0.85);
         const delay = pattern === 'surprise_heavy' && s === scaledCount - 1 ? baseDelay + 1.1 : baseDelay;
 
@@ -224,13 +251,14 @@ export function generateModularEncounters(modularWorld, levelConfig) {
     }
 
     const titleChoices = MODULE_TITLES[mod.type] || ['Sector Ambush'];
-    const title = isFinale && levelConfig.boss
-      ? `BOSS // ${levelConfig.title}`
-      : isFinale
-      ? `FINAL STAND // ${levelConfig.title}`
-      : isCheckpoint
-      ? `CHECKPOINT // ${rng.pick(titleChoices)}`
-      : rng.pick(titleChoices);
+    const title =
+      isFinale && levelConfig.boss
+        ? `BOSS // ${levelConfig.title}`
+        : isFinale
+        ? `FINAL STAND // ${levelConfig.title}`
+        : isCheckpoint
+        ? `CHECKPOINT // ${rng.pick(titleChoices)}`
+        : rng.pick(titleChoices);
 
     encounters.push({
       id: `${levelConfig.id}_enc_${i}`,
