@@ -633,6 +633,7 @@ export class GameEngine {
 
   damageZombie(zombie, damage, staggerPower, isCrit, hitPoint) {
     zombie.hp = Math.max(0, zombie.hp - damage);
+    zombie.hitReactionTimer = 0.16;
     this.particles.spawnBurst(hitPoint, 'blood', isCrit ? 12 : 7);
 
     if (zombie.hp <= 0) {
