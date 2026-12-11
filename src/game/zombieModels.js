@@ -9,7 +9,9 @@ import { ZOMBIE_TYPES } from '../shared/constants.js';
 export class ZombieFactory {
   constructor(textureLib) {
     const skinTex = textureLib.get('zombieSkin');
+    const skinBump = textureLib.getBump('zombieSkin');
     const clothTex = textureLib.get('zombieClothes');
+    const clothBump = textureLib.getBump('zombieClothes');
     const rustTex = textureLib.get('rustMetal');
 
     this.geos = {
@@ -32,10 +34,12 @@ export class ZombieFactory {
     this.mats = {
       skinWalker: new THREE.MeshStandardMaterial({
         map: skinTex,
+        bumpMap: skinBump,
+        bumpScale: 0.03,
         color: 0xaec7a8,
         emissive: 0x202b20,
         emissiveIntensity: 0.45,
-        roughness: 0.68
+        roughness: 0.65
       }),
       skinRunner: new THREE.MeshStandardMaterial({
         map: skinTex,
@@ -60,6 +64,8 @@ export class ZombieFactory {
       }),
       clothWalker: new THREE.MeshStandardMaterial({
         map: clothTex,
+        bumpMap: clothBump,
+        bumpScale: 0.025,
         color: 0xb0a58b,
         emissive: 0x1f1c16,
         emissiveIntensity: 0.35,

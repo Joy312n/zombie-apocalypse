@@ -20,22 +20,24 @@ export class WeaponViewModel {
         color: 0x4c5562,
         emissive: 0x10141a,
         emissiveIntensity: 0.45,
-        metalness: 0.72,
-        roughness: 0.32
+        metalness: 0.78,
+        roughness: 0.28,
+        envMapIntensity: 1.25
       }),
       darkPolymer: new THREE.MeshStandardMaterial({
         color: 0x262b35,
         emissive: 0x0a0d12,
         emissiveIntensity: 0.35,
-        metalness: 0.2,
-        roughness: 0.65
+        metalness: 0.22,
+        roughness: 0.62
       }),
       steel: new THREE.MeshStandardMaterial({
         color: 0x9aa4b2,
         emissive: 0x181d24,
         emissiveIntensity: 0.4,
-        metalness: 0.85,
-        roughness: 0.24
+        metalness: 0.88,
+        roughness: 0.2,
+        envMapIntensity: 1.35
       }),
       woodGrip: new THREE.MeshStandardMaterial({
         color: 0x85502e,
