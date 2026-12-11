@@ -20,6 +20,7 @@ export function GameCanvas({
   onHudSyncToPhone,
   onHapticToPhone,
   onCheckpointReached,
+  onIntelCollected,
   onWeaponUnlocked,
   onPauseToggle,
   onGameOver,
@@ -28,6 +29,7 @@ export function GameCanvas({
 }) {
   const canvasRef = useRef(null);
   const [audioReady, setAudioReady] = useState(() => soundEngine.isReady());
+  const [radioMsg, setRadioMsg] = useState(null);
   const [hud, setHud] = useState({
     health: 100,
     maxHealth: 100,
@@ -56,6 +58,7 @@ export function GameCanvas({
     onHudSyncToPhone,
     onHapticToPhone,
     onCheckpointReached,
+    onIntelCollected,
     onWeaponUnlocked,
     onGameOver,
     onCrosshairHitFlash
@@ -64,6 +67,7 @@ export function GameCanvas({
     onHudSyncToPhone,
     onHapticToPhone,
     onCheckpointReached,
+    onIntelCollected,
     onWeaponUnlocked,
     onGameOver,
     onCrosshairHitFlash
@@ -77,6 +81,7 @@ export function GameCanvas({
 
     let bannerTimer = null;
     let damageTimer = null;
+    let radioTimer = null;
 
     const engine = new GameEngine({
       canvas,
@@ -99,6 +104,16 @@ export function GameCanvas({
           setBanner(text);
           clearTimeout(bannerTimer);
           bannerTimer = setTimeout(() => setBanner(''), 2800);
+        },
+        onRadioMessage: (msg) => {
+          setRadioMsg(msg);
+          clearTimeout(radioTimer);
+          radioTimer = setTimeout(() => setRadioMsg(null), 4800);
+        },
+        onIntelCollected: (intelId) => {
+          if (callbacksRef.current.onIntelCollected) {
+            callbacksRef.current.onIntelCollected(intelId);
+          }
         },
         onPlayerHurt: () => {
           setDamageFlash(0.85);
@@ -141,6 +156,7 @@ export function GameCanvas({
     return () => {
       clearTimeout(bannerTimer);
       clearTimeout(damageTimer);
+      clearTimeout(radioTimer);
       engine.dispose();
       engineRef.current = null;
     };
@@ -207,6 +223,7 @@ export function GameCanvas({
           hud={hud}
           mode={mode}
           banner={banner}
+          radioMsg={radioMsg}
           damageFlash={damageFlash}
           showFps={settings.showFps}
           audioReady={audioReady}

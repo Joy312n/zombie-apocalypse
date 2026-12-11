@@ -88,6 +88,15 @@ function createSharedAssetPack(envType, textureLib, quality) {
         opacity: 0.76
       })
     ),
+    intelCyan: trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x4cc9f0,
+        emissive: 0x1e88b8,
+        emissiveIntensity: 1.4,
+        roughness: 0.25,
+        metalness: 0.4
+      })
+    ),
     lampGlow: trackMat(new THREE.MeshBasicMaterial({ color: 0xffd584 })),
     hazardRed: trackMat(new THREE.MeshBasicMaterial({ color: 0xff3b3b })),
     headlightGlow: trackMat(new THREE.MeshBasicMaterial({ color: 0xfff0c2 })),
@@ -525,7 +534,7 @@ function getModuleBlueprint(moduleType, envType, rng) {
   }
 }
 
-function buildModuleMeshAndColliders(blueprint, cursor, assets, rng, nextHazardIdRef) {
+function buildModuleMeshAndColliders(blueprint, cursor, assets, rng, nextHazardIdRef, intelId = null) {
   const { envType, quality, mats, vehiclePaints, geos } = assets;
   const group = new THREE.Group();
   group.position.set(cursor.x, 0, cursor.z);
@@ -534,6 +543,7 @@ function buildModuleMeshAndColliders(blueprint, cursor, assets, rng, nextHazardI
   const localColliders = [];
   const localLights = [];
   const hazards = [];
+  let intelBeacon = null;
 
   const registerBox = (w, h, d, mat, lx, ly, lz, rotY = 0, shadow = false, solid = false) => {
     const m = new THREE.Mesh(geos.box1, mat);
@@ -880,6 +890,35 @@ function buildModuleMeshAndColliders(blueprint, cursor, assets, rng, nextHazardI
     registerLamp(rng.chance(0.5) ? -6.5 : 6.5, -12, rng.chance(0.5) ? -1 : 1, lampColor);
   }
 
+  // Shootable Story Intel Terminal Beacon (placed cleanly on roadside shoulder)
+  if (intelId) {
+    const side = blueprint.type === 'narrow_alley' ? 2.6 : 4.2;
+    const beaconGroup = new THREE.Group();
+    const crate = new THREE.Mesh(geos.box1, mats.darkMetal);
+    crate.scale.set(0.75, 0.75, 0.75);
+    crate.position.y = 0.375;
+    crate.userData = { isIntelBeacon: true, intelId };
+
+    const core = new THREE.Mesh(geos.box1, mats.intelCyan);
+    core.scale.set(0.45, 0.45, 0.45);
+    core.position.y = 1.05;
+    core.rotation.y = 0.6;
+    core.userData = { isIntelBeacon: true, intelId };
+
+    beaconGroup.add(crate, core);
+    beaconGroup.position.set(side, 0, -15.5);
+    group.add(beaconGroup);
+
+    const worldPos = localToWorldXZ(side, -15.5, cursor.x, cursor.z, cursor.heading);
+    intelBeacon = {
+      intelId,
+      meshGroup: beaconGroup,
+      coreMesh: core,
+      worldPos: new THREE.Vector3(worldPos.x, 1.05, worldPos.z),
+      collected: false
+    };
+  }
+
   // Transform local colliders to world OBB colliders
   const worldColliders = localColliders.map((c) => {
     const wp = localToWorldXZ(c.lx, c.lz, cursor.x, cursor.z, cursor.heading);
@@ -937,6 +976,7 @@ function buildModuleMeshAndColliders(blueprint, cursor, assets, rng, nextHazardI
     worldColliders,
     worldLights: localLights,
     hazards,
+    intelBeacon,
     worldWaypoints,
     worldSpawns,
     encounterStopT: blueprint.encounterStopT,
@@ -985,6 +1025,7 @@ export function buildModularLevelWorld(levelConfig, textureLib, quality = 'mediu
   const modules = [];
   const allColliders = [];
   const allHazards = [];
+  const allIntel = [];
   const allWaypoints = [new THREE.Vector3(0, 1.72, 4)];
   const nextHazardIdRef = { current: 1 };
 
@@ -1006,12 +1047,14 @@ export function buildModularLevelWorld(levelConfig, textureLib, quality = 'mediu
       blueprint = getModuleBlueprint(modType, levelConfig.environment, rng);
     }
 
-    const built = buildModuleMeshAndColliders(blueprint, cursor, assets, rng, nextHazardIdRef);
+    const stageIntelId = idx === 1 ? levelConfig.intelId || `intel_${levelConfig.id}` : null;
+    const built = buildModuleMeshAndColliders(blueprint, cursor, assets, rng, nextHazardIdRef, stageIntelId);
     built.index = idx;
     modules.push(built);
     rootGroup.add(built.group);
     allColliders.push(...built.worldColliders);
     allHazards.push(...built.hazards);
+    if (built.intelBeacon) allIntel.push(built.intelBeacon);
     allWaypoints.push(...built.worldWaypoints);
     cursor = built.nextCursor;
   }
@@ -1061,6 +1104,7 @@ export function buildModularLevelWorld(levelConfig, textureLib, quality = 'mediu
     modules,
     colliders: allColliders,
     hazards: allHazards,
+    intelBeacons: allIntel,
     updateVisibility,
     dispose() {
       assets.dispose();

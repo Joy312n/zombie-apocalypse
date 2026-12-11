@@ -7,7 +7,7 @@ function formatTime(sec) {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
-export function GameHUD({ hud, mode, banner, damageFlash, showFps, audioReady, onPause }) {
+export function GameHUD({ hud, mode, banner, radioMsg, damageFlash, showFps, audioReady, onPause }) {
   const hpPct = Math.max(0, Math.min(100, (hud.health / hud.maxHealth) * 100));
   const weapon = WEAPONS[hud.weaponId] || WEAPONS.pistol;
 
@@ -18,18 +18,43 @@ export function GameHUD({ hud, mode, banner, damageFlash, showFps, audioReady, o
       <div className="hud-layer">
         {/* Top Row: Sector/Wave badge (Left), Boss Bar (Center), Score & Pause (Right) */}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '1rem' }}>
-          <div className="panel" style={{ padding: '0.55rem 0.9rem', minWidth: '185px' }}>
-            <div style={{ fontSize: '0.8rem', fontWeight: 800, color: 'var(--cyan)', letterSpacing: '0.06em' }}>
-              {mode === 'survival'
-                ? `WAVE ${hud.wave}`
-                : `STAGE ${hud.levelCode || '1-1'} • ${hud.progressPct}%`}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem', maxWidth: '300px' }}>
+            <div className="panel" style={{ padding: '0.55rem 0.9rem', minWidth: '185px' }}>
+              <div style={{ fontSize: '0.8rem', fontWeight: 800, color: 'var(--cyan)', letterSpacing: '0.06em' }}>
+                {mode === 'survival'
+                  ? `WAVE ${hud.wave}`
+                  : `STAGE ${hud.levelCode || '1-1'} • ${hud.progressPct}%`}
+              </div>
+              <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '0.18rem' }}>
+                TIME {formatTime(hud.elapsedSeconds || 0)}
+                {mode === 'campaign' && hud.encounterTotal > 0
+                  ? ` • ENC ${Math.min(hud.encounterIdx, hud.encounterTotal)}/${hud.encounterTotal}`
+                  : ''}
+              </div>
+              {hud.objective && (
+                <div style={{ fontSize: '0.72rem', color: '#cfe3ff', marginTop: '0.28rem', lineHeight: 1.3 }}>
+                  OBJ: {hud.objective}
+                </div>
+              )}
             </div>
-            <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '0.18rem' }}>
-              TIME {formatTime(hud.elapsedSeconds || 0)}
-              {mode === 'campaign' && hud.encounterTotal > 0
-                ? ` • ENC ${Math.min(hud.encounterIdx, hud.encounterTotal)}/${hud.encounterTotal}`
-                : ''}
-            </div>
+
+            {radioMsg && (
+              <div
+                className="panel"
+                style={{
+                  padding: '0.55rem 0.85rem',
+                  borderColor: radioMsg.color || 'var(--cyan)',
+                  background: 'rgba(10, 14, 20, 0.92)'
+                }}
+              >
+                <div style={{ fontSize: '0.7rem', fontWeight: 800, color: radioMsg.color, letterSpacing: '0.1em' }}>
+                  {radioMsg.speaker} // {radioMsg.role}
+                </div>
+                <div style={{ fontSize: '0.78rem', color: '#eef2f6', marginTop: '0.2rem', lineHeight: 1.35 }}>
+                  &ldquo;{radioMsg.text}&rdquo;
+                </div>
+              </div>
+            )}
           </div>
 
           {hud.boss && (

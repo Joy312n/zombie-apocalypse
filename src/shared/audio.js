@@ -338,6 +338,40 @@ class SoundEngine {
     this.playRetroMenuConfirm();
   }
 
+  playRadioChirp() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    [1320, 1760].forEach((hz, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(hz, t + idx * 0.045);
+      gain.gain.setValueAtTime(0.08, t + idx * 0.045);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + idx * 0.045 + 0.05);
+      osc.connect(gain).connect(this.sfxGain);
+      osc.start(t + idx * 0.045);
+      osc.stop(t + idx * 0.045 + 0.055);
+    });
+  }
+
+  playIntelPickup() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    [660, 880, 1320].forEach((hz, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(hz, t + idx * 0.055);
+      gain.gain.setValueAtTime(0.14, t + idx * 0.055);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + idx * 0.055 + 0.14);
+      osc.connect(gain).connect(this.sfxGain);
+      osc.start(t + idx * 0.055);
+      osc.stop(t + idx * 0.055 + 0.15);
+    });
+  }
+
   playRetroMenuMove() {
     // Never create AudioContext on hover before a user gesture
     if (!this.isReady()) return;

@@ -4,6 +4,7 @@ import {
   loadProgress,
   loadSettings,
   loadSurvivalScores,
+  recordIntelCollected,
   recordLevelClear,
   saveSettings,
   saveSurvivalScore,
@@ -381,6 +382,9 @@ function PcGameApp() {
             if (sock?.connected) sock.emit('host:feedback', fb);
           }}
           onCheckpointReached={(cp) => setCheckpoint(cp)}
+          onIntelCollected={(intelId) =>
+            setProgress((prev) => recordIntelCollected(prev, intelId))
+          }
           onWeaponUnlocked={handleWeaponUnlocked}
           onPauseToggle={() => {
             if (screen === 'playing') setPaused((p) => !p);

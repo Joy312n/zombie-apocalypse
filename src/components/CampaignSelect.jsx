@@ -1,19 +1,24 @@
 import React from 'react';
 import { ALL_CAMPAIGN_LEVELS, CHAPTERS, WEAPONS } from '../shared/constants.js';
+import { STAGE_STORY } from '../shared/storyData.js';
 
 export function CampaignSelect({ progress, routeSeed, onRerollSeed, onStartLevel, onBack }) {
   const unlockedLevelIndex = progress.unlockedLevelIndex || 1;
+  const intelCount = progress.collectedIntel?.length || 0;
 
   return (
     <div className="pc-shell" style={{ padding: '1.75rem clamp(1.25rem, 3vw, 3rem)', overflowY: 'auto' }}>
       <div style={{ maxWidth: '1120px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
           <div>
-            <div className="brand-eyebrow">STORY CAMPAIGN // 4 CHAPTERS • 12 STAGES</div>
+            <div className="brand-eyebrow">OPERATION: DEAD HORIZON // 4 CHAPTERS • 12 STAGES</div>
             <h1 style={{ fontSize: '2rem', fontWeight: 900 }}>SELECT QUARANTINE OPERATION</h1>
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
+            <span className="badge" style={{ color: 'var(--cyan)' }}>
+              INTEL {intelCount} / 12
+            </span>
             <button type="button" className="btn" onClick={onRerollSeed}>
               Route Seed #{routeSeed} ↻
             </button>
@@ -62,6 +67,8 @@ export function CampaignSelect({ progress, routeSeed, onRerollSeed, onStartLevel
                     const unlocked = globalIdx <= unlockedLevelIndex;
                     const cleared = progress.completedLevels?.includes(lvl.id);
                     const best = progress.bestLevelScores?.[lvl.id] || 0;
+                    const story = STAGE_STORY[lvl.id];
+                    const hasIntel = story && progress.collectedIntel?.includes(story.intelId);
 
                     return (
                       <button
@@ -99,6 +106,11 @@ export function CampaignSelect({ progress, routeSeed, onRerollSeed, onStartLevel
                         <p style={{ margin: 0, fontSize: '0.78rem', color: 'var(--text-muted)', lineHeight: 1.4 }}>
                           {lvl.description}
                         </p>
+                        {story && (
+                          <div style={{ fontSize: '0.72rem', color: hasIntel ? 'var(--cyan)' : '#7f8b9c', marginTop: 'auto', paddingTop: '0.25rem' }}>
+                            {hasIntel ? `✓ Intel: ${story.intelTitle}` : `○ Intel Unrecovered`}
+                          </div>
+                        )}
                       </button>
                     );
                   })}

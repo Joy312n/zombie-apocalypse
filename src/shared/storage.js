@@ -23,6 +23,7 @@ export function loadProgress() {
         unlockedLevelIndex,
         completedChapters: Array.isArray(parsed.completedChapters) ? parsed.completedChapters : [],
         completedLevels: Array.isArray(parsed.completedLevels) ? parsed.completedLevels : [],
+        collectedIntel: Array.isArray(parsed.collectedIntel) ? parsed.collectedIntel : [],
         unlockedWeapons: Array.isArray(parsed.unlockedWeapons)
           ? parsed.unlockedWeapons.filter((w) => WEAPON_ORDER.includes(w))
           : ['pistol'],
@@ -38,10 +39,22 @@ export function loadProgress() {
     unlockedLevelIndex: 1,
     completedChapters: [],
     completedLevels: [],
+    collectedIntel: [],
     unlockedWeapons: ['pistol'],
     bestChapterScores: {},
     bestLevelScores: {}
   };
+}
+
+export function recordIntelCollected(progress, intelId) {
+  if (!intelId) return progress;
+  if (progress.collectedIntel?.includes(intelId)) return progress;
+  const next = {
+    ...progress,
+    collectedIntel: [...(progress.collectedIntel || []), intelId]
+  };
+  saveProgress(next);
+  return next;
 }
 
 export function saveProgress(progress) {
@@ -99,6 +112,7 @@ export function recordLevelClear(progress, levelId, score, rewardWeapon = null) 
     unlockedLevelIndex: nextUnlockedLevel,
     completedChapters,
     completedLevels,
+    collectedIntel: progress.collectedIntel || [],
     unlockedWeapons,
     bestChapterScores: levelMeta
       ? {

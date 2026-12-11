@@ -7,6 +7,7 @@ import {
   WEAPONS,
   ZOMBIE_TYPES
 } from '../shared/constants.js';
+import { SPEAKERS, STAGE_STORY } from '../shared/storyData.js';
 import { soundEngine } from '../shared/audio.js';
 import { sharedTextureLib } from './textures.js';
 import { ParticlePool } from './particlePool.js';
@@ -139,6 +140,8 @@ export class GameEngine {
       this.scene.add(this.modularWorld.group);
       this.colliders = this.modularWorld.colliders;
       this.hazards = this.modularWorld.hazards;
+      this.intelBeacons = this.modularWorld.intelBeacons || [];
+      this.storyMeta = STAGE_STORY[levelMeta.id] || null;
 
       const encounters = generateModularEncounters(this.modularWorld, levelMeta);
       this.rail = {
@@ -174,6 +177,8 @@ export class GameEngine {
       this.colliders = this.environment.colliders || [];
       this.hazards = [];
       this.vantage = vantage;
+      this.intelBeacons = [];
+      this.storyMeta = null;
       this.basePos = vantage.pos.clone();
       this.baseLookAt = vantage.lookAt.clone();
       this.currentLookAt = this.baseLookAt.clone();
@@ -231,8 +236,24 @@ export class GameEngine {
 
     this.prewarmShaders();
     this.emitHud(true);
+    this.triggerStoryRadio('intro');
     soundEngine.startAmbientDrone();
     this.rafId = requestAnimationFrame(this._tick);
+  }
+
+  triggerStoryRadio(beatKey) {
+    if (this.mode !== 'campaign' || !this.storyMeta?.radio?.[beatKey]) return;
+    const entry = this.storyMeta.radio[beatKey];
+    const speaker = SPEAKERS[entry.speaker] || SPEAKERS.reyes;
+    soundEngine.playRadioChirp();
+    if (this.callbacks.onRadioMessage) {
+      this.callbacks.onRadioMessage({
+        speaker: speaker.name,
+        role: speaker.role,
+        color: speaker.color,
+        text: entry.text
+      });
+    }
   }
 
   prewarmShaders() {
@@ -326,6 +347,8 @@ export class GameEngine {
     this.scene.add(this.modularWorld.group);
     this.colliders = this.modularWorld.colliders;
     this.hazards = this.modularWorld.hazards;
+    this.intelBeacons = this.modularWorld.intelBeacons || [];
+    this.storyMeta = STAGE_STORY[levelMeta.id] || null;
 
     if (oldWorld) {
       this.scene.remove(oldWorld.group);
@@ -380,6 +403,7 @@ export class GameEngine {
     soundEngine.startAmbientDrone();
     this.scheduleNextLevelPreload();
     this.emitHud(true);
+    this.triggerStoryRadio('intro');
     if (this.callbacks.onBanner) {
       this.callbacks.onBanner(`${levelMeta.code} // ${levelMeta.title.toUpperCase()}`);
     }
@@ -539,8 +563,14 @@ export class GameEngine {
         hazardMeshes.push(this.hazards[i].meshGroup);
       }
     }
+    const intelMeshes = [];
+    for (let i = 0; i < this.intelBeacons.length; i += 1) {
+      if (!this.intelBeacons[i].collected) {
+        intelMeshes.push(this.intelBeacons[i].meshGroup);
+      }
+    }
     const acidMeshes = this.particles.getActiveAcidMeshes();
-    const allTargets = [...acidMeshes, ...hazardMeshes, ...targetRoots];
+    const allTargets = [...acidMeshes, ...hazardMeshes, ...intelMeshes, ...targetRoots];
 
     let anyHit = false;
     let anyHeadshot = false;
@@ -573,6 +603,31 @@ export class GameEngine {
 
           if (hit.object.userData?.isHazardBarrel) {
             this.detonateHazardBarrel(hit.object.userData.hazardId);
+            hitPoint = hit.point;
+            anyHit = true;
+            remainingPierce -= 1;
+            continue;
+          }
+
+          if (hit.object.userData?.isIntelBeacon) {
+            const beacon = this.intelBeacons.find(
+              (b) => b.intelId === hit.object.userData.intelId && !b.collected
+            );
+            if (beacon) {
+              beacon.collected = true;
+              beacon.meshGroup.visible = false;
+              this.score += 300;
+              soundEngine.playIntelPickup();
+              this.particles.spawnBurst(beacon.worldPos, 'spark', 14);
+              if (this.callbacks.onIntelCollected) {
+                this.callbacks.onIntelCollected(beacon.intelId);
+              }
+              if (this.callbacks.onBanner) {
+                this.callbacks.onBanner(
+                  `INTEL RECOVERED // ${this.storyMeta?.intelTitle?.toUpperCase() || '+300 PTS'}`
+                );
+              }
+            }
             hitPoint = hit.point;
             anyHit = true;
             remainingPierce -= 1;
@@ -718,6 +773,11 @@ export class GameEngine {
       this.callbacks.onBanner(
         encounter.isBossEncounter ? `WARNING // ${encounter.title}` : encounter.title
       );
+    }
+    if (encounter.isBossEncounter || this.nextEncounterIdx === (this.rail?.encounters?.length || 1) - 1) {
+      this.triggerStoryRadio('boss');
+    } else if (encounter.isCheckpoint) {
+      this.triggerStoryRadio('checkpoint');
     }
   }
 
@@ -988,6 +1048,13 @@ export class GameEngine {
     this.weaponModel.update(dt, ndcX, ndcY, this.totalSimTime);
     this.particles.update(dt, this.camera.position, (dmg) => this.applyPlayerDamage(dmg));
 
+    for (let i = 0; i < this.intelBeacons.length; i += 1) {
+      const b = this.intelBeacons[i];
+      if (!b.collected && b.coreMesh) {
+        b.coreMesh.rotation.y += dt * 2.2;
+      }
+    }
+
     for (let i = this.zombies.length - 1; i >= 0; i -= 1) {
       const z = this.zombies[i];
       if (z.state === 'dead') {
@@ -1149,6 +1216,7 @@ export class GameEngine {
         unlockedWeapons: this.unlockedWeapons,
         wave: this.survivalWave || 0,
         levelCode: this.levelMeta?.code || '',
+        objective: this.storyMeta?.objective || '',
         encounterIdx: this.nextEncounterIdx + 1,
         encounterTotal: this.rail?.encounters?.length || 0,
         seed: this.seed,
