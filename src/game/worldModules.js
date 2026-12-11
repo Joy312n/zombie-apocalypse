@@ -125,11 +125,129 @@ function createSharedAssetPack(envType, textureLib, quality) {
     mats,
     vehiclePaints,
     geos,
+    trackGeo,
     dispose() {
       disposables.geometries.forEach((g) => g.dispose());
       disposables.materials.forEach((m) => m.dispose());
     }
   };
+}
+
+/**
+ * Generates a single-mesh planar quad-strip ribbon along a 2D XZ curve from entry (0,0)
+ * to exit, preventing any overlapping slabs or Z-fighting at turns and seams.
+ */
+function createRibbonGeometry(samples, halfWidths, y = 0.02, uvTilesY = 3) {
+  const count = samples.length;
+  const positions = new Float32Array(count * 2 * 3);
+  const normals = new Float32Array(count * 2 * 3);
+  const uvs = new Float32Array(count * 2 * 2);
+  const indices = [];
+
+  let accumDist = 0;
+  for (let i = 0; i < count; i += 1) {
+    const p = samples[i];
+    if (i > 0) {
+      accumDist += Math.hypot(p.x - samples[i - 1].x, p.z - samples[i - 1].z);
+    }
+
+    // Forward tangent in XZ; exact entry tangent (0,-1) and exit tangent if provided
+    let tx;
+    let tz;
+    if (i === 0) {
+      tx = 0;
+      tz = -1;
+    } else if (i === count - 1 && p.tx !== undefined) {
+      tx = p.tx;
+      tz = p.tz;
+    } else if (i === count - 1) {
+      tx = p.x - samples[i - 1].x;
+      tz = p.z - samples[i - 1].z;
+    } else {
+      tx = samples[i + 1].x - samples[i - 1].x;
+      tz = samples[i + 1].z - samples[i - 1].z;
+    }
+    const len = Math.hypot(tx, tz) || 1;
+    tx /= len;
+    tz /= len;
+
+    // Right normal = forward x up = (-tz, tx) since forward (0,-1) -> right (+1, 0)
+    const rx = -tz;
+    const rz = tx;
+    const hw = Array.isArray(halfWidths) ? halfWidths[i] : halfWidths;
+
+    const vIdx = i * 2;
+    positions[vIdx * 3] = p.x - rx * hw;
+    positions[vIdx * 3 + 1] = y;
+    positions[vIdx * 3 + 2] = p.z - rz * hw;
+
+    positions[(vIdx + 1) * 3] = p.x + rx * hw;
+    positions[(vIdx + 1) * 3 + 1] = y;
+    positions[(vIdx + 1) * 3 + 2] = p.z + rz * hw;
+
+    normals[vIdx * 3 + 1] = 1;
+    normals[(vIdx + 1) * 3 + 1] = 1;
+
+    const vCoord = (accumDist / 24) * uvTilesY;
+    uvs[vIdx * 2] = 0;
+    uvs[vIdx * 2 + 1] = vCoord;
+    uvs[(vIdx + 1) * 2] = 1;
+    uvs[(vIdx + 1) * 2 + 1] = vCoord;
+
+    if (i < count - 1) {
+      const a = vIdx;
+      const b = vIdx + 1;
+      const c = vIdx + 2;
+      const d = vIdx + 3;
+      indices.push(a, b, c, b, d, c);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  return geo;
+}
+
+function buildModuleCenterlineSamples(blueprint, steps = 8) {
+  const { exit } = blueprint;
+  const endTx = -Math.sin(exit.headingDelta);
+  const endTz = -Math.cos(exit.headingDelta);
+
+  // Cubic Hermite interpolation from (0,0) dir (0,-1) to (exit.x, exit.z) dir (endTx, endTz)
+  const chord = Math.hypot(exit.x, exit.z) || 24;
+  const tScale = chord * 0.72;
+  const p0x = 0;
+  const p0z = 0;
+  const m0x = 0;
+  const m0z = -tScale;
+  const p1x = exit.x;
+  const p1z = exit.z;
+  const m1x = endTx * tScale;
+  const m1z = endTz * tScale;
+
+  const samples = [];
+  for (let i = 0; i <= steps; i += 1) {
+    const t = i / steps;
+    const t2 = t * t;
+    const t3 = t2 * t;
+    const h00 = 2 * t3 - 3 * t2 + 1;
+    const h10 = t3 - 2 * t2 + t;
+    const h01 = -2 * t3 + 3 * t2;
+    const h11 = t3 - t2;
+
+    const x = h00 * p0x + h10 * m0x + h01 * p1x + h11 * m1x;
+    const z = h00 * p0z + h10 * m0z + h01 * p1z + h11 * m1z;
+    const pt = { x, z };
+    if (i === steps) {
+      pt.tx = endTx;
+      pt.tz = endTz;
+    }
+    samples.push(pt);
+  }
+  return samples;
 }
 
 function getModuleBlueprint(moduleType, envType, rng) {
@@ -578,15 +696,34 @@ function buildModuleMeshAndColliders(blueprint, cursor, assets, rng, nextHazardI
     }
   };
 
-  // Base surrounding ground patch per module
+  // Seamless, non-overlapping ground apron & curved road ribbon meshes
+  const samples = buildModuleCenterlineSamples(blueprint, 8);
   const baseGroundMat =
     envType === 'hospital' ? mats.hospitalTile : envType === 'city' ? mats.concrete : mats.grass;
-  registerBox(46, 0.12, 38, baseGroundMat, 0, -0.06, -15, 0, false, false);
+  const groundGeo = assets.trackGeo(createRibbonGeometry(samples, 22, -0.02, 2));
+  const groundMesh = new THREE.Mesh(groundGeo, baseGroundMat);
+  groundMesh.receiveShadow = true;
+  group.add(groundMesh);
 
-  // Road / Corridor patches
   const roadMat = envType === 'hospital' ? mats.hospitalTile : mats.asphalt;
-  for (const patch of blueprint.roadPatches) {
-    registerBox(patch.w, 0.08, patch.d, roadMat, patch.x, 0.02, patch.z, patch.ry, false, false);
+  const halfWidths = samples.map((_, i) => {
+    const t = i / (samples.length - 1);
+    const edgeFactor = Math.sin(t * Math.PI); // 0 at seams (6m), 1 in middle
+    if (blueprint.type === 'narrow_alley') return 6.0 - 1.8 * edgeFactor;
+    if (blueprint.type === 'parking_lot') return 6.0 + 7.5 * edgeFactor;
+    if (blueprint.type === 'wide_plaza') return 6.0 + 9.5 * edgeFactor;
+    return 6.0;
+  });
+
+  const roadGeo = assets.trackGeo(createRibbonGeometry(samples, halfWidths, 0.02, 1));
+  const roadMesh = new THREE.Mesh(roadGeo, roadMat);
+  roadMesh.receiveShadow = true;
+  group.add(roadMesh);
+
+  // T-junction side street wings placed strictly outside |x| > 6.0 so zero Z-fighting occurs
+  if (blueprint.type === 't_junction') {
+    registerBox(15, 0.04, 11, roadMat, -13.5, 0.0, -14, 0, false, false);
+    registerBox(15, 0.04, 11, roadMat, 13.5, 0.0, -14, 0, false, false);
   }
 
   // Side environment architecture tailored to envType & moduleType
