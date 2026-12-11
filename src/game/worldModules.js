@@ -97,6 +97,15 @@ function createSharedAssetPack(envType, textureLib, quality) {
         metalness: 0.4
       })
     ),
+    gateLockAmber: trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xffb830,
+        emissive: 0xe07000,
+        emissiveIntensity: 1.55,
+        roughness: 0.3,
+        metalness: 0.5
+      })
+    ),
     lampGlow: trackMat(new THREE.MeshBasicMaterial({ color: 0xffd584 })),
     hazardRed: trackMat(new THREE.MeshBasicMaterial({ color: 0xff3b3b })),
     headlightGlow: trackMat(new THREE.MeshBasicMaterial({ color: 0xfff0c2 })),
@@ -543,6 +552,7 @@ function buildModuleMeshAndColliders(blueprint, cursor, assets, rng, nextHazardI
   const localColliders = [];
   const localLights = [];
   const hazards = [];
+  const gateLocks = [];
   let intelBeacon = null;
 
   const registerBox = (w, h, d, mat, lx, ly, lz, rotY = 0, shadow = false, solid = false) => {
@@ -668,6 +678,29 @@ function buildModuleMeshAndColliders(blueprint, cursor, assets, rng, nextHazardI
       meshGroup: barrelGroup,
       worldPos: new THREE.Vector3(worldPos.x, 0.6, worldPos.z),
       detonated: false
+    });
+  };
+
+  const registerGateLock = (lx, ly, lz) => {
+    const lockId = nextHazardIdRef.current++;
+    const panelGroup = new THREE.Group();
+    const housing = new THREE.Mesh(geos.box1, mats.darkMetal);
+    housing.scale.set(0.65, 0.85, 0.24);
+    const core = new THREE.Mesh(geos.box1, mats.gateLockAmber);
+    core.scale.set(0.42, 0.52, 0.28);
+    core.userData = { isGateLock: true, lockId };
+    housing.userData = { isGateLock: true, lockId };
+    panelGroup.add(housing, core);
+    panelGroup.position.set(lx, ly, lz);
+    group.add(panelGroup);
+
+    const wp = localToWorldXZ(lx, lz, cursor.x, cursor.z, cursor.heading);
+    gateLocks.push({
+      lockId,
+      meshGroup: panelGroup,
+      coreMesh: core,
+      worldPos: new THREE.Vector3(wp.x, ly, wp.z),
+      unlocked: false
     });
   };
 
@@ -819,6 +852,7 @@ function buildModuleMeshAndColliders(blueprint, cursor, assets, rng, nextHazardI
       registerBox(11.6, 0.45, 0.5, mats.darkMetal, 0, 5.15, rz);
       registerBox(2.8, 0.14, 0.3, rz === -13 ? mats.hazardRed : mats.lampGlow, 0, 5.25, rz);
     });
+    registerGateLock(-4.8, 1.8, -18.5);
     if (quality !== 'low') {
       const tunLight = new THREE.PointLight(0xffb866, 20, 26, 1.4);
       tunLight.position.set(0, 4.7, -13);
@@ -840,6 +874,7 @@ function buildModuleMeshAndColliders(blueprint, cursor, assets, rng, nextHazardI
     registerBarrier(-s * 3.8, -11, 0.15);
     registerBarrier(-s * 3.4, -16, -0.2);
     registerHazardBarrel(-s * 1.5, -17.5);
+    registerGateLock(s * 2.8, 1.45, -18.0);
   } else if (blueprint.type === 'parking_lot') {
     const shift = blueprint.props.shift || 2.5;
     const carStyle = envType === 'military' ? 'humvee' : 'sedan';
@@ -976,6 +1011,7 @@ function buildModuleMeshAndColliders(blueprint, cursor, assets, rng, nextHazardI
     worldColliders,
     worldLights: localLights,
     hazards,
+    gateLocks,
     intelBeacon,
     worldWaypoints,
     worldSpawns,
@@ -1025,6 +1061,7 @@ export function buildModularLevelWorld(levelConfig, textureLib, quality = 'mediu
   const modules = [];
   const allColliders = [];
   const allHazards = [];
+  const allGateLocks = [];
   const allIntel = [];
   const allWaypoints = [new THREE.Vector3(0, 1.72, 4)];
   const nextHazardIdRef = { current: 1 };
@@ -1054,6 +1091,7 @@ export function buildModularLevelWorld(levelConfig, textureLib, quality = 'mediu
     rootGroup.add(built.group);
     allColliders.push(...built.worldColliders);
     allHazards.push(...built.hazards);
+    allGateLocks.push(...built.gateLocks);
     if (built.intelBeacon) allIntel.push(built.intelBeacon);
     allWaypoints.push(...built.worldWaypoints);
     cursor = built.nextCursor;
@@ -1104,6 +1142,7 @@ export function buildModularLevelWorld(levelConfig, textureLib, quality = 'mediu
     modules,
     colliders: allColliders,
     hazards: allHazards,
+    gateLocks: allGateLocks,
     intelBeacons: allIntel,
     updateVisibility,
     dispose() {

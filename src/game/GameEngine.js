@@ -15,7 +15,7 @@ import { ZombieFactory } from './zombieModels.js';
 import { WeaponViewModel } from './weaponModels.js';
 import { buildEnvironment } from './environments.js';
 import { buildModularLevelWorld } from './worldModules.js';
-import { generateModularEncounters } from './encounterDirector.js';
+import { generateModularEncounters, validateSpawnInForwardCone } from './encounterDirector.js';
 import { getSurvivalVantage } from './railPaths.js';
 import { resolveCircleAgainstColliders, steerAroundObstacles } from './collisions.js';
 import { generateRunSeed } from './prng.js';
@@ -140,8 +140,10 @@ export class GameEngine {
       this.scene.add(this.modularWorld.group);
       this.colliders = this.modularWorld.colliders;
       this.hazards = this.modularWorld.hazards;
+      this.gateLocks = this.modularWorld.gateLocks || [];
       this.intelBeacons = this.modularWorld.intelBeacons || [];
       this.storyMeta = STAGE_STORY[levelMeta.id] || null;
+      this.skirmishTriggered = new Set();
 
       const encounters = generateModularEncounters(this.modularWorld, levelMeta);
       this.rail = {
@@ -177,8 +179,10 @@ export class GameEngine {
       this.colliders = this.environment.colliders || [];
       this.hazards = [];
       this.vantage = vantage;
+      this.gateLocks = [];
       this.intelBeacons = [];
       this.storyMeta = null;
+      this.skirmishTriggered = new Set();
       this.basePos = vantage.pos.clone();
       this.baseLookAt = vantage.lookAt.clone();
       this.currentLookAt = this.baseLookAt.clone();
@@ -347,8 +351,10 @@ export class GameEngine {
     this.scene.add(this.modularWorld.group);
     this.colliders = this.modularWorld.colliders;
     this.hazards = this.modularWorld.hazards;
+    this.gateLocks = this.modularWorld.gateLocks || [];
     this.intelBeacons = this.modularWorld.intelBeacons || [];
     this.storyMeta = STAGE_STORY[levelMeta.id] || null;
+    this.skirmishTriggered = new Set();
 
     if (oldWorld) {
       this.scene.remove(oldWorld.group);
@@ -569,8 +575,14 @@ export class GameEngine {
         intelMeshes.push(this.intelBeacons[i].meshGroup);
       }
     }
+    const lockMeshes = [];
+    for (let i = 0; i < this.gateLocks.length; i += 1) {
+      if (!this.gateLocks[i].unlocked) {
+        lockMeshes.push(this.gateLocks[i].meshGroup);
+      }
+    }
     const acidMeshes = this.particles.getActiveAcidMeshes();
-    const allTargets = [...acidMeshes, ...hazardMeshes, ...intelMeshes, ...targetRoots];
+    const allTargets = [...acidMeshes, ...hazardMeshes, ...lockMeshes, ...intelMeshes, ...targetRoots];
 
     let anyHit = false;
     let anyHeadshot = false;
@@ -603,6 +615,32 @@ export class GameEngine {
 
           if (hit.object.userData?.isHazardBarrel) {
             this.detonateHazardBarrel(hit.object.userData.hazardId);
+            hitPoint = hit.point;
+            anyHit = true;
+            remainingPierce -= 1;
+            continue;
+          }
+
+          if (hit.object.userData?.isGateLock) {
+            const lock = this.gateLocks.find(
+              (l) => l.lockId === hit.object.userData.lockId && !l.unlocked
+            );
+            if (lock) {
+              lock.unlocked = true;
+              lock.meshGroup.visible = false;
+              this.score += 250;
+              soundEngine.playExplosion();
+              this.particles.spawnBurst(lock.worldPos, 'spark', 18);
+              for (const z of this.zombies) {
+                if (z.state !== 'dead' && z.state !== 'dying' && z.root.position.distanceTo(lock.worldPos) <= 8.5) {
+                  z.state = 'staggered';
+                  z.staggerTimer = 1.1;
+                }
+              }
+              if (this.callbacks.onBanner) {
+                this.callbacks.onBanner('LOCK OVERRIDDEN // SHOCKWAVE STUN +250');
+              }
+            }
             hitPoint = hit.point;
             anyHit = true;
             remainingPierce -= 1;
@@ -704,6 +742,32 @@ export class GameEngine {
 
       this.checkSurvivalUnlocks();
       return true;
+    }
+
+    // Boss 50% HP Enrage & Forward Reinforcement Surge
+    if (zombie.spec.isBoss && !zombie.phase2Triggered && zombie.hp <= zombie.maxHp * 0.5) {
+      zombie.phase2Triggered = true;
+      soundEngine.playZombieGroan(true);
+      if (this.callbacks.onBanner) {
+        this.callbacks.onBanner(`${zombie.spec.label.toUpperCase()} ENRAGED // REINFORCEMENTS!`);
+      }
+      const look = this.encounterLookTarget || this.currentLookAt;
+      [-2.8, 2.8].forEach((lat, idx) => {
+        const spawnPt = validateSpawnInForwardCone(
+          zombie.root.position.x + lat,
+          zombie.root.position.z - 1.5,
+          this.basePos,
+          look,
+          this.colliders
+        );
+        this.pendingSpawns.push({
+          delay: 0.4 + idx * 0.6,
+          typeId: 'runner',
+          worldPos: spawnPt,
+          encounterId: zombie.encounterId,
+          hpMult: 1.0
+        });
+      });
     }
 
     const resistance = zombie.spec.isBoss ? 0.25 : zombie.typeId === 'tank' ? 0.45 : 1.0;
@@ -923,6 +987,27 @@ export class GameEngine {
 
         if (nextEnc && distToEnc < 0.018) {
           this.baseLookAt.lerp(nextEnc.lookTarget, 1 - distToEnc / 0.018);
+        }
+
+        // Moving-rail skirmish: spawn 1-2 fast runners down the forward road while advancing
+        if (
+          nextEnc &&
+          this.nextEncounterIdx > 0 &&
+          distToEnc > 0.05 &&
+          distToEnc < 0.085 &&
+          !this.skirmishTriggered.has(this.nextEncounterIdx)
+        ) {
+          this.skirmishTriggered.add(this.nextEncounterIdx);
+          const fwdPos = this.rail.curve.getPointAt(Math.min(1, this.railT + 0.065));
+          const skirmishPos = validateSpawnInForwardCone(
+            fwdPos.x,
+            fwdPos.z,
+            this.basePos,
+            this.baseLookAt,
+            this.colliders,
+            { maxHalfAngleDeg: 18, minFwd: 12.0, maxFwd: 18.0, maxSide: 3.5 }
+          );
+          this.spawnZombie('runner', skirmishPos, `skirmish_${this.nextEncounterIdx}`, 0.9);
         }
 
         if (nextEnc && this.railT >= nextEnc.t) {
