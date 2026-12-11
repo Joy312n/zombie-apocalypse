@@ -33,79 +33,47 @@ export function buildEnvironment(envType, textureLib, quality = 'medium') {
     });
   };
 
+  const pbrMat = (key, repeatX, repeatY, extra = {}) => {
+    const pbr = textureLib.getPBRSet(key, { repeatX, repeatY });
+    return trackMat(
+      new THREE.MeshStandardMaterial({
+        map: pbr.map,
+        normalMap: pbr.normalMap,
+        normalScale: new THREE.Vector2(0.85, 0.85),
+        roughnessMap: pbr.roughnessMap || null,
+        roughness: pbr.roughnessMap ? 1.0 : 0.86,
+        ...extra
+      })
+    );
+  };
+
   const mats = {
-    asphalt: trackMat(
-      new THREE.MeshStandardMaterial({
-        map: textureLib.get('asphalt', { repeatX: 2, repeatY: 26 }),
-        roughness: 0.88
-      })
-    ),
-    concrete: trackMat(
-      new THREE.MeshStandardMaterial({
-        map: textureLib.get('concrete', { repeatX: 2, repeatY: 2 }),
-        roughness: 0.82
-      })
-    ),
-    facade: trackMat(
-      new THREE.MeshStandardMaterial({
-        map: textureLib.get('facade', { repeatX: 2, repeatY: 3 }),
-        roughness: 0.8
-      })
-    ),
-    brick: trackMat(
-      new THREE.MeshStandardMaterial({
-        map: textureLib.get('brick', { repeatX: 2, repeatY: 2 }),
-        roughness: 0.86
-      })
-    ),
-    siding: trackMat(
-      new THREE.MeshStandardMaterial({
-        map: textureLib.get('suburbSiding', { repeatX: 2, repeatY: 2 }),
-        roughness: 0.82
-      })
-    ),
-    rust: trackMat(
-      new THREE.MeshStandardMaterial({
-        map: textureLib.get('rustMetal', { repeatX: 1, repeatY: 1 }),
-        metalness: 0.42,
-        roughness: 0.58
-      })
-    ),
-    grass: trackMat(
-      new THREE.MeshStandardMaterial({
-        map: textureLib.get('grass', { repeatX: 18, repeatY: 34 }),
-        roughness: 0.94
-      })
-    ),
-    camo: trackMat(
-      new THREE.MeshStandardMaterial({
-        map: textureLib.get('camo', { repeatX: 2, repeatY: 2 }),
-        roughness: 0.76
-      })
-    ),
-    hospitalTile: trackMat(
-      new THREE.MeshStandardMaterial({
-        map: textureLib.get('hospitalTile', { repeatX: 6, repeatY: 28 }),
-        roughness: 0.5
-      })
-    ),
+    asphalt: pbrMat('asphalt', 2, 26),
+    concrete: pbrMat('concrete', 2, 2),
+    facade: pbrMat('facade', 2, 3),
+    brick: pbrMat('brick', 2, 2),
+    siding: pbrMat('suburbSiding', 2, 2),
+    rust: pbrMat('rustMetal', 1, 1, { metalness: 0.48 }),
+    grass: pbrMat('grass', 18, 34, { roughness: 0.94 }),
+    camo: pbrMat('camo', 2, 2, { roughness: 0.78 }),
+    hospitalTile: pbrMat('hospitalTile', 6, 28),
     darkMetal: trackMat(
-      new THREE.MeshStandardMaterial({ color: 0x333a44, metalness: 0.62, roughness: 0.42 })
+      new THREE.MeshStandardMaterial({ color: 0x333a44, metalness: 0.65, roughness: 0.38 })
     ),
-    tire: trackMat(new THREE.MeshStandardMaterial({ color: 0x1a1c20, roughness: 0.9 })),
+    tire: trackMat(new THREE.MeshStandardMaterial({ color: 0x1a1c20, roughness: 0.88 })),
     glass: trackMat(
       new THREE.MeshStandardMaterial({
         color: 0x5c85a6,
         metalness: 0.35,
-        roughness: 0.14,
+        roughness: 0.12,
         transparent: true,
         opacity: 0.72
       })
     ),
     wood: trackMat(new THREE.MeshStandardMaterial({ color: 0x785538, roughness: 0.86 })),
     trunk: trackMat(new THREE.MeshStandardMaterial({ color: 0x453429, roughness: 0.92 })),
-    foliage: trackMat(new THREE.MeshStandardMaterial({ color: 0x36522e, roughness: 0.88 })),
-    hazardStripe: trackMat(new THREE.MeshStandardMaterial({ color: 0xe3a82b, roughness: 0.55 })),
+    foliage: trackMat(new THREE.MeshStandardMaterial({ color: 0x36522e, roughness: 0.86 })),
+    hazardStripe: trackMat(new THREE.MeshStandardMaterial({ color: 0xe3a82b, roughness: 0.52 })),
     bioGreen: trackMat(
       new THREE.MeshStandardMaterial({
         color: 0x30ff88,

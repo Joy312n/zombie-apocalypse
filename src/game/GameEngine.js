@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
   ALL_CAMPAIGN_LEVELS,
   CHAPTERS,
@@ -55,9 +56,20 @@ export class GameEngine {
       powerPreference: 'high-performance'
     });
     this.renderer.shadowMap.enabled = this.settings.graphicsQuality !== 'low';
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.38;
+    this.renderer.toneMappingExposure = 1.28;
+
+    // Lightweight procedural IBL via PMREMGenerator + RoomEnvironment for crisp metallic/wet reflections
+    try {
+      const pmrem = new THREE.PMREMGenerator(this.renderer);
+      this.envRenderTarget = pmrem.fromScene(new RoomEnvironment(), 0.04);
+      this.scene.environment = this.envRenderTarget.texture;
+      this.scene.environmentIntensity = 0.42;
+      pmrem.dispose();
+    } catch {
+      this.envRenderTarget = null;
+    }
 
     this.textureLib = sharedTextureLib;
     this.textureLib.preloadAllAsync();
@@ -78,11 +90,13 @@ export class GameEngine {
     this.hemiLight = new THREE.HemisphereLight(0xb8cef0, 0x4d4740, 1.35);
     this.scene.add(this.hemiLight);
 
-    this.dirLight = new THREE.DirectionalLight(0xdde8ff, 1.65);
+    this.dirLight = new THREE.DirectionalLight(0xdde8ff, 1.8);
     this.dirLight.position.set(16, 28, 18);
     this.dirLight.castShadow = this.settings.graphicsQuality !== 'low';
     const shadowSize = this.settings.graphicsQuality === 'high' ? 1536 : 1024;
     this.dirLight.shadow.mapSize.set(shadowSize, shadowSize);
+    this.dirLight.shadow.bias = -0.0005;
+    this.dirLight.shadow.normalBias = 0.03;
     this.dirLight.shadow.camera.near = 2;
     this.dirLight.shadow.camera.far = 90;
     const d = 24;
@@ -1178,6 +1192,10 @@ export class GameEngine {
     this.zombieFactory.dispose();
     this.weaponModel.dispose();
     this.particles.dispose();
+    if (this.envRenderTarget) {
+      this.envRenderTarget.dispose();
+      this.envRenderTarget = null;
+    }
     this.renderer.dispose();
   }
 }

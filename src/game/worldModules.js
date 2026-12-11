@@ -29,86 +29,54 @@ function createSharedAssetPack(envType, textureLib, quality) {
     return m;
   };
 
+  const pbrMat = (key, repeatX, repeatY, extra = {}) => {
+    const pbr = textureLib.getPBRSet(key, { repeatX, repeatY });
+    return trackMat(
+      new THREE.MeshStandardMaterial({
+        map: pbr.map,
+        normalMap: pbr.normalMap,
+        normalScale: new THREE.Vector2(0.85, 0.85),
+        roughnessMap: pbr.roughnessMap || null,
+        roughness: pbr.roughnessMap ? 1.0 : 0.86,
+        ...extra
+      })
+    );
+  };
+
   const mats = {
-    asphalt: trackMat(
-      new THREE.MeshStandardMaterial({
-        map: textureLib.get('asphalt', { repeatX: 1, repeatY: 4 }),
-        roughness: 0.88
-      })
-    ),
-    concrete: trackMat(
-      new THREE.MeshStandardMaterial({
-        map: textureLib.get('concrete', { repeatX: 2, repeatY: 2 }),
-        roughness: 0.82
-      })
-    ),
-    facade: trackMat(
-      new THREE.MeshStandardMaterial({
-        map: textureLib.get('facade', { repeatX: 2, repeatY: 2 }),
-        roughness: 0.8
-      })
-    ),
-    brick: trackMat(
-      new THREE.MeshStandardMaterial({
-        map: textureLib.get('brick', { repeatX: 2, repeatY: 2 }),
-        roughness: 0.86
-      })
-    ),
-    siding: trackMat(
-      new THREE.MeshStandardMaterial({
-        map: textureLib.get('suburbSiding', { repeatX: 2, repeatY: 2 }),
-        roughness: 0.82
-      })
-    ),
-    rust: trackMat(
-      new THREE.MeshStandardMaterial({
-        map: textureLib.get('rustMetal', { repeatX: 1, repeatY: 1 }),
-        metalness: 0.42,
-        roughness: 0.58
-      })
-    ),
-    grass: trackMat(
-      new THREE.MeshStandardMaterial({
-        map: textureLib.get('grass', { repeatX: 4, repeatY: 4 }),
-        roughness: 0.94
-      })
-    ),
-    camo: trackMat(
-      new THREE.MeshStandardMaterial({
-        map: textureLib.get('camo', { repeatX: 2, repeatY: 2 }),
-        roughness: 0.76
-      })
-    ),
-    hospitalTile: trackMat(
-      new THREE.MeshStandardMaterial({
-        map: textureLib.get('hospitalTile', { repeatX: 4, repeatY: 6 }),
-        roughness: 0.5
-      })
-    ),
+    asphalt: pbrMat('asphalt', 1, 4),
+    concrete: pbrMat('concrete', 2, 2),
+    facade: pbrMat('facade', 2, 2),
+    brick: pbrMat('brick', 2, 2),
+    siding: pbrMat('suburbSiding', 2, 2),
+    rust: pbrMat('rustMetal', 1, 1, { metalness: 0.48 }),
+    grass: pbrMat('grass', 4, 4, { roughness: 0.94 }),
+    camo: pbrMat('camo', 2, 2, { roughness: 0.78 }),
+    hospitalTile: pbrMat('hospitalTile', 4, 6),
     darkMetal: trackMat(
-      new THREE.MeshStandardMaterial({ color: 0x333a44, metalness: 0.62, roughness: 0.42 })
+      new THREE.MeshStandardMaterial({ color: 0x333a44, metalness: 0.65, roughness: 0.38 })
     ),
-    tire: trackMat(new THREE.MeshStandardMaterial({ color: 0x1a1c20, roughness: 0.9 })),
+    tire: trackMat(new THREE.MeshStandardMaterial({ color: 0x1a1c20, roughness: 0.88 })),
     glass: trackMat(
       new THREE.MeshStandardMaterial({
         color: 0x5c85a6,
         metalness: 0.35,
-        roughness: 0.14,
+        roughness: 0.12,
         transparent: true,
         opacity: 0.72
       })
     ),
     wood: trackMat(new THREE.MeshStandardMaterial({ color: 0x785538, roughness: 0.86 })),
     trunk: trackMat(new THREE.MeshStandardMaterial({ color: 0x453429, roughness: 0.92 })),
-    foliage: trackMat(new THREE.MeshStandardMaterial({ color: 0x36522e, roughness: 0.88 })),
-    hazardStripe: trackMat(new THREE.MeshStandardMaterial({ color: 0xe3a82b, roughness: 0.55 })),
+    foliage: trackMat(new THREE.MeshStandardMaterial({ color: 0x36522e, roughness: 0.86 })),
+    hazardStripe: trackMat(new THREE.MeshStandardMaterial({ color: 0xe3a82b, roughness: 0.52 })),
     hazardBarrel: trackMat(
       new THREE.MeshStandardMaterial({
         color: envType === 'hospital' ? 0x26d968 : 0xd93829,
         emissive: envType === 'hospital' ? 0x0c5e2a : 0x4a100a,
         emissiveIntensity: 0.45,
-        roughness: 0.42,
-        metalness: 0.35
+        roughness: 0.38,
+        metalness: 0.4
       })
     ),
     bioGreen: trackMat(
@@ -123,17 +91,22 @@ function createSharedAssetPack(envType, textureLib, quality) {
     lampGlow: trackMat(new THREE.MeshBasicMaterial({ color: 0xffd584 })),
     hazardRed: trackMat(new THREE.MeshBasicMaterial({ color: 0xff3b3b })),
     headlightGlow: trackMat(new THREE.MeshBasicMaterial({ color: 0xfff0c2 })),
+    taillightGlow: trackMat(new THREE.MeshBasicMaterial({ color: 0xff3528 })),
     fireEmissive: trackMat(new THREE.MeshBasicMaterial({ color: 0xff7b29 }))
   };
 
-  // Distinct vehicle paint materials pooled once per level
+  // Distinct vehicle paint materials pooled once per level with PBR rust normal/roughness
+  const rustPbr = textureLib.getPBRSet('rustMetal', { repeatX: 1, repeatY: 1 });
   const vehiclePaints = [0xd4a42c, 0x456080, 0x993a35, 0x5d6b4b, 0xc89a28, 0x5b6775].map((hex) =>
     trackMat(
       new THREE.MeshStandardMaterial({
-        map: textureLib.get('rustMetal'),
+        map: rustPbr.map,
+        normalMap: rustPbr.normalMap,
+        normalScale: new THREE.Vector2(0.5, 0.5),
+        roughnessMap: rustPbr.roughnessMap,
         color: hex,
-        metalness: 0.35,
-        roughness: 0.52
+        metalness: 0.42,
+        roughness: 0.9
       })
     )
   );
@@ -476,22 +449,55 @@ function buildModuleMeshAndColliders(blueprint, cursor, assets, rng, nextHazardI
 
     if (!isBus) {
       const cabin = new THREE.Mesh(geos.box1, paintMat);
-      cabin.scale.set(width * 0.88, isHumvee ? 0.62 : 0.54, len * 0.5);
-      cabin.position.set(0, 0.56 + bodyH + 0.24, 0.15);
+      cabin.scale.set(width * 0.86, isHumvee ? 0.62 : 0.54, len * 0.48);
+      cabin.position.set(0, 0.56 + bodyH + 0.24, 0.18);
       car.add(cabin);
 
       const glass = new THREE.Mesh(geos.box1, mats.glass);
-      glass.scale.set(width * 0.82, 0.4, 0.08);
-      glass.position.set(0, 0.56 + bodyH + 0.23, -len * 0.22);
+      glass.scale.set(width * 0.8, 0.4, 0.08);
+      glass.position.set(0, 0.56 + bodyH + 0.23, -len * 0.19);
       glass.rotation.x = -0.35;
       car.add(glass);
+
+      const rearGlass = new THREE.Mesh(geos.box1, mats.glass);
+      rearGlass.scale.set(width * 0.78, 0.34, 0.07);
+      rearGlass.position.set(0, 0.56 + bodyH + 0.22, len * 0.41);
+      rearGlass.rotation.x = 0.28;
+      car.add(rearGlass);
+    } else {
+      const stripe = new THREE.Mesh(geos.box1, mats.darkMetal);
+      stripe.scale.set(width + 0.04, 0.18, len * 0.92);
+      stripe.position.set(0, 1.35, 0);
+      car.add(stripe);
     }
+
+    // Front & rear bumpers, radiator grille, headlights & taillights
+    const frontBumper = new THREE.Mesh(geos.box1, mats.darkMetal);
+    frontBumper.scale.set(width * 1.03, 0.22, 0.18);
+    frontBumper.position.set(0, 0.54, -len * 0.51);
+    const rearBumper = new THREE.Mesh(geos.box1, mats.darkMetal);
+    rearBumper.scale.set(width * 1.03, 0.22, 0.18);
+    rearBumper.position.set(0, 0.54, len * 0.51);
+    car.add(frontBumper, rearBumper);
+
+    [-width * 0.34, width * 0.34].forEach((hx) => {
+      const hl = new THREE.Mesh(geos.box1, mats.headlightGlow);
+      hl.scale.set(0.24, 0.13, 0.05);
+      hl.position.set(hx, 0.88, -len * 0.505);
+      const tl = new THREE.Mesh(geos.box1, mats.taillightGlow);
+      tl.scale.set(0.22, 0.11, 0.05);
+      tl.position.set(hx, 0.88, len * 0.505);
+      car.add(hl, tl);
+    });
 
     [-width * 0.48, width * 0.48].forEach((wx) => {
       [-len * 0.3, len * 0.3].forEach((wz) => {
         const wheel = new THREE.Mesh(geos.wheel, mats.tire);
         wheel.position.set(wx, 0.36, wz);
-        car.add(wheel);
+        const rim = new THREE.Mesh(geos.wheel, mats.darkMetal);
+        rim.scale.set(0.55, 1.05, 0.55);
+        rim.position.set(wx, 0.36, wz);
+        car.add(wheel, rim);
       });
     });
 
@@ -502,8 +508,10 @@ function buildModuleMeshAndColliders(blueprint, cursor, assets, rng, nextHazardI
   };
 
   const registerBarrier = (lx, lz, rotY = 0) => {
-    registerBox(2.4, 0.88, 0.62, mats.concrete, lx, 0.44, lz, rotY, true, true);
-    registerBox(2.34, 0.09, 0.48, mats.hazardStripe, lx, 0.91, lz, rotY, false, false);
+    // Stepped Jersey-barrier profile (wider concrete foot + narrower upper spine + hazard cap)
+    registerBox(2.4, 0.36, 0.72, mats.concrete, lx, 0.18, lz, rotY, true, true);
+    registerBox(2.38, 0.54, 0.44, mats.concrete, lx, 0.62, lz, rotY, true, false);
+    registerBox(2.34, 0.09, 0.46, mats.hazardStripe, lx, 0.92, lz, rotY, false, false);
   };
 
   const registerHazardBarrel = (lx, lz) => {
