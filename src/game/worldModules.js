@@ -1026,6 +1026,88 @@ function buildModuleMeshAndColliders(blueprint, cursor, assets, rng, nextHazardI
  * using its PRNG seed, keeping entry & boss/finale anchors grounded while randomizing
  * the middle journey (turns, intersections, alleys, tunnels, parking lots, bypasses).
  */
+function buildEndingHorizonCap(cursor, envType, assets) {
+  const { geos, mats } = assets;
+  const capGroup = new THREE.Group();
+  capGroup.position.set(cursor.x, 0, cursor.z);
+  capGroup.rotation.y = cursor.heading;
+
+  const addBox = (w, h, d, mat, lx, ly, lz, ry = 0) => {
+    const m = new THREE.Mesh(geos.box1, mat);
+    m.scale.set(w, h, d);
+    m.position.set(lx, ly, lz);
+    m.rotation.y = ry;
+    capGroup.add(m);
+    return m;
+  };
+
+  // Continuous ground & road extension beyond the final module exit so no void is ever visible
+  const baseGroundMat =
+    envType === 'hospital' ? mats.hospitalTile : envType === 'city' ? mats.concrete : mats.grass;
+  const roadMat = envType === 'hospital' ? mats.hospitalTile : mats.asphalt;
+  addBox(88, 0.04, 76, baseGroundMat, 0, -0.04, -38);
+  addBox(13.0, 0.04, 64, roadMat, 0, 0.0, -32);
+
+  if (envType === 'hospital') {
+    // Sealed Bio-Containment Airlock Bulkhead + corridor extension
+    addBox(21, 0.45, 52, mats.concrete, 0, 6.5, -26);
+    addBox(1.5, 6.6, 52, mats.concrete, -9.8, 3.3, -26);
+    addBox(1.5, 6.6, 52, mats.concrete, 9.8, 3.3, -26);
+    addBox(18.5, 6.4, 1.4, mats.darkMetal, 0, 3.2, -16);
+    addBox(7.2, 4.6, 1.8, mats.rust, 0, 2.3, -15.6);
+    addBox(8.0, 0.25, 0.4, mats.hazardRed, 0, 5.1, -14.6);
+    addBox(1.2, 2.6, 0.3, mats.intelCyan, -5.2, 2.5, -14.6);
+    addBox(1.2, 2.6, 0.3, mats.intelCyan, 5.2, 2.5, -14.6);
+  } else {
+    // Quarantine Gatehouse / Blast Wall sealing the end of the sector
+    addBox(24, 5.8, 2.2, mats.concrete, 0, 2.9, -14);
+    addBox(8.5, 4.2, 2.6, mats.darkMetal, 0, 2.1, -13.8);
+    addBox(9.2, 0.32, 0.4, mats.hazardStripe, 0, 4.45, -12.4);
+    addBox(3.4, 0.22, 0.35, mats.hazardRed, 0, 5.3, -12.4);
+    // Flanking guard towers / bunkers
+    addBox(4.2, 8.2, 4.6, envType === 'military' ? mats.camo : mats.concrete, -10.5, 4.1, -13.5);
+    addBox(4.2, 8.2, 4.6, envType === 'military' ? mats.camo : mats.concrete, 10.5, 4.1, -13.5);
+    // Concrete roadblocks in front of the sealed gate
+    addBox(3.2, 1.15, 0.9, mats.concrete, -2.6, 0.575, -9.0, 0.14);
+    addBox(3.2, 1.15, 0.9, mats.concrete, 2.4, 0.575, -9.2, -0.18);
+  }
+
+  // Distant horizon skyline / treeline silhouettes fading into atmospheric fog
+  if (envType === 'city') {
+    const skylineSpecs = [
+      [-24, 24, -30, 11, 12],
+      [24, 22, -32, 11, 12],
+      [-14, 28, -44, 13, 14],
+      [15, 32, -46, 14, 14],
+      [0, 36, -58, 18, 14],
+      [-28, 20, -54, 14, 14],
+      [29, 25, -56, 14, 14]
+    ];
+    skylineSpecs.forEach(([x, h, z, w, d], i) => {
+      addBox(w, h, d, i % 2 === 0 ? mats.facade : mats.brick, x, h / 2, z);
+    });
+  } else if (envType === 'suburbs' || envType === 'military') {
+    const wallMat = envType === 'military' ? mats.camo : mats.siding;
+    addBox(12, 6.5, 10, wallMat, -22, 3.25, -28);
+    addBox(12, 6.5, 10, wallMat, 22, 3.25, -30);
+    for (let t = 0; t < 12; t += 1) {
+      const tx = -34 + t * 6.2;
+      const tz = -26 - (t % 3) * 11;
+      const trunk = new THREE.Mesh(geos.cyl, mats.trunk);
+      trunk.scale.set(0.45, 4.0, 0.45);
+      trunk.position.set(tx, 2.0, tz);
+      capGroup.add(trunk);
+
+      const crown = new THREE.Mesh(geos.cone, mats.foliage);
+      crown.scale.set(3.8, 5.2, 3.8);
+      crown.position.set(tx, 5.6, tz);
+      capGroup.add(crown);
+    }
+  }
+
+  return capGroup;
+}
+
 export function buildModularLevelWorld(levelConfig, textureLib, quality = 'medium', seed = 123456) {
   const rng = createRng(seed);
   const assets = createSharedAssetPack(levelConfig.environment, textureLib, quality);
@@ -1097,6 +1179,9 @@ export function buildModularLevelWorld(levelConfig, textureLib, quality = 'mediu
     cursor = built.nextCursor;
   }
 
+  const horizonCap = buildEndingHorizonCap(cursor, levelConfig.environment, assets);
+  rootGroup.add(horizonCap);
+
   const curve = new THREE.CatmullRomCurve3(allWaypoints);
 
   // Map each module's encounter stop parameter `t` along the unified CatmullRomCurve3
@@ -1115,7 +1200,8 @@ export function buildModularLevelWorld(levelConfig, textureLib, quality = 'mediu
 
   /**
    * Distance/window culling: keeps only modules around `currentModuleIdx` visible
-   * (and disables off-range PointLights) so Intel UHD 730 maintains high FPS.
+   * (4 modules ahead + ending horizon cap) while disabling off-range PointLights
+   * so Intel UHD 730 maintains high FPS without blank horizon gaps.
    */
   const updateVisibility = (currentT) => {
     let activeIdx = modules.length - 1;
@@ -1126,12 +1212,13 @@ export function buildModularLevelWorld(levelConfig, textureLib, quality = 'mediu
       }
     }
     for (let i = 0; i < modules.length; i += 1) {
-      const visible = i >= activeIdx - 1 && i <= activeIdx + 2;
+      const visible = i >= activeIdx - 1 && i <= activeIdx + 4;
       modules[i].group.visible = visible;
       for (const light of modules[i].worldLights) {
         light.visible = visible;
       }
     }
+    horizonCap.visible = activeIdx >= modules.length - 5;
     return activeIdx;
   };
 

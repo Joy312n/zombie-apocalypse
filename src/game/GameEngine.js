@@ -15,7 +15,12 @@ import { ZombieFactory } from './zombieModels.js';
 import { WeaponViewModel } from './weaponModels.js';
 import { buildEnvironment } from './environments.js';
 import { buildModularLevelWorld } from './worldModules.js';
-import { generateModularEncounters, validateSpawnInForwardCone } from './encounterDirector.js';
+import {
+  generateModularEncounters,
+  getCameraBasisXZ,
+  isSpawnPositionClear,
+  validateSpawnInForwardCone
+} from './encounterDirector.js';
 import { getSurvivalVantage } from './railPaths.js';
 import { resolveCircleAgainstColliders, steerAroundObstacles } from './collisions.js';
 import { generateRunSeed } from './prng.js';
@@ -191,8 +196,8 @@ export class GameEngine {
     }
 
     // Combat state
-    this.health = 100;
-    this.maxHealth = 100;
+    this.health = 300;
+    this.maxHealth = 300;
     this.score = 0;
     this.kills = 0;
     this.headshots = 0;
@@ -744,8 +749,13 @@ export class GameEngine {
       return true;
     }
 
-    // Boss 50% HP Enrage & Forward Reinforcement Surge
-    if (zombie.spec.isBoss && !zombie.phase2Triggered && zombie.hp <= zombie.maxHp * 0.5) {
+    // Boss 50% HP Enrage & Forward Reinforcement Surge (only while stopped in encounter)
+    if (
+      zombie.spec.isBoss &&
+      !zombie.phase2Triggered &&
+      zombie.hp <= zombie.maxHp * 0.5 &&
+      (this.mode !== 'campaign' || (this.railState === 'encounter' && this.currentSpeed <= 0.05))
+    ) {
       zombie.phase2Triggered = true;
       soundEngine.playZombieGroan(true);
       if (this.callbacks.onBanner) {
@@ -758,11 +768,13 @@ export class GameEngine {
           zombie.root.position.z - 1.5,
           this.basePos,
           look,
-          this.colliders
+          this.colliders,
+          { clearanceRadius: 0.9 }
         );
+        if (!spawnPt) return;
         this.pendingSpawns.push({
           delay: 0.4 + idx * 0.6,
-          typeId: 'runner',
+          typeId: idx === 1 && (this.levelMeta?.difficultyMult || 1) >= 1.2 ? 'runner' : 'walker',
           worldPos: spawnPt,
           encounterId: zombie.encounterId,
           hpMult: 1.0
@@ -799,16 +811,44 @@ export class GameEngine {
   }
 
   spawnZombie(typeId, worldPos, encounterId = null, hpMult = 1.0) {
+    if (!worldPos) return false;
+
+    // Campaign rule: never spawn zombies while the rail is moving
+    if (this.mode === 'campaign' && (this.railState !== 'encounter' || this.currentSpeed > 0.05)) {
+      return false;
+    }
+
+    const look = this.encounterLookTarget || this.currentLookAt;
+    const { fwd } = getCameraBasisXZ(this.basePos, look);
+    const fwdDist = (worldPos.x - this.basePos.x) * fwd.x + (worldPos.z - this.basePos.z) * fwd.z;
+    if (fwdDist <= 6.5) {
+      return false; // Never spawn behind or right on top of the player
+    }
+
     const id = this.nextZombieId++;
     const z = this.zombieFactory.createZombie(typeId, id, hpMult);
     z.encounterId = encounterId;
     z.root.position.copy(worldPos);
     z.root.position.y = 0;
-    resolveCircleAgainstColliders(z.root.position, z.radius, this.colliders);
+
+    for (let pass = 0; pass < 3; pass += 1) {
+      resolveCircleAgainstColliders(z.root.position, z.radius + 0.12, this.colliders);
+    }
+
+    const postFwdDist =
+      (z.root.position.x - this.basePos.x) * fwd.x + (z.root.position.z - this.basePos.z) * fwd.z;
+    if (
+      postFwdDist <= 6.5 ||
+      !isSpawnPositionClear(z.root.position.x, z.root.position.z, z.radius * 0.92, this.colliders)
+    ) {
+      return false; // Skip invalid/blocked spawn rather than forcing clipping
+    }
+
     z.root.lookAt(this.basePos.x, 0, this.basePos.z);
     this.scene.add(z.root);
     this.zombies.push(z);
     soundEngine.playZombieGroan(z.spec.isBoss);
+    return true;
   }
 
   beginEncounter(encounter) {
@@ -869,16 +909,27 @@ export class GameEngine {
     for (let i = 0; i < count; i += 1) {
       const roll = Math.random();
       let typeId = 'walker';
-      if (w >= 2 && roll < 0.34) typeId = 'runner';
-      else if (w >= 3 && roll < 0.54) typeId = 'spitter';
-      else if (w >= 3 && roll < 0.72) typeId = 'tank';
+      if (w >= 2 && roll < 0.15) typeId = 'runner';
+      else if (w >= 3 && roll < 0.32) typeId = 'spitter';
+      else if (w >= 3 && roll < 0.48) typeId = 'tank';
 
-      const xOffset = (Math.random() - 0.5) * 9.5;
-      const zOffset = -14 - Math.random() * 10;
+      let chosenPos = null;
+      for (let attempt = 0; attempt < 6; attempt += 1) {
+        const xOffset = (Math.random() - 0.5) * 9.5;
+        const zOffset = -14 - Math.random() * 10;
+        const candX = this.basePos.x + xOffset;
+        const candZ = this.basePos.z + zOffset;
+        if (isSpawnPositionClear(candX, candZ, 0.95, this.colliders)) {
+          chosenPos = new THREE.Vector3(candX, 0, candZ);
+          break;
+        }
+      }
+      if (!chosenPos) continue;
+
       this.pendingSpawns.push({
         delay: 0.25 + i * Math.max(0.35, 0.9 - w * 0.04),
         typeId,
-        worldPos: new THREE.Vector3(this.basePos.x + xOffset, 0, this.basePos.z + zOffset),
+        worldPos: chosenPos,
         encounterId: `wave_${w}`,
         hpMult
       });
@@ -989,27 +1040,6 @@ export class GameEngine {
           this.baseLookAt.lerp(nextEnc.lookTarget, 1 - distToEnc / 0.018);
         }
 
-        // Moving-rail skirmish: spawn 1-2 fast runners down the forward road while advancing
-        if (
-          nextEnc &&
-          this.nextEncounterIdx > 0 &&
-          distToEnc > 0.05 &&
-          distToEnc < 0.085 &&
-          !this.skirmishTriggered.has(this.nextEncounterIdx)
-        ) {
-          this.skirmishTriggered.add(this.nextEncounterIdx);
-          const fwdPos = this.rail.curve.getPointAt(Math.min(1, this.railT + 0.065));
-          const skirmishPos = validateSpawnInForwardCone(
-            fwdPos.x,
-            fwdPos.z,
-            this.basePos,
-            this.baseLookAt,
-            this.colliders,
-            { maxHalfAngleDeg: 18, minFwd: 12.0, maxFwd: 18.0, maxSide: 3.5 }
-          );
-          this.spawnZombie('runner', skirmishPos, `skirmish_${this.nextEncounterIdx}`, 0.9);
-        }
-
         if (nextEnc && this.railT >= nextEnc.t) {
           this.railT = nextEnc.t;
           this.beginEncounter(nextEnc);
@@ -1019,6 +1049,9 @@ export class GameEngine {
         }
       } else if (this.railState === 'encounter') {
         this.currentSpeed = THREE.MathUtils.lerp(this.currentSpeed, 0, 1 - Math.exp(-8.5 * dt));
+        if (this.currentSpeed <= 0.05) {
+          this.currentSpeed = 0;
+        }
         this.baseLookAt.copy(this.encounterLookTarget);
 
         const anyPending = this.pendingSpawns.length > 0;
@@ -1051,6 +1084,7 @@ export class GameEngine {
             this.finishRun(true);
             return;
           }
+          this.pendingSpawns.length = 0;
           this.railState = 'clearing';
           this.clearingTimer = 0.72;
         }
@@ -1089,13 +1123,20 @@ export class GameEngine {
 
     this.currentLookAt.lerp(this.baseLookAt, 1 - Math.exp(-4.5 * dt));
 
-    for (let i = this.pendingSpawns.length - 1; i >= 0; i -= 1) {
-      const sp = this.pendingSpawns[i];
-      sp.delay -= dt;
-      if (sp.delay <= 0) {
-        this.spawnZombie(sp.typeId, sp.worldPos, sp.encounterId, sp.hpMult);
-        this.pendingSpawns.splice(i, 1);
+    const canDrainSpawns =
+      this.mode !== 'campaign' || (this.railState === 'encounter' && this.currentSpeed <= 0.05);
+
+    if (canDrainSpawns) {
+      for (let i = this.pendingSpawns.length - 1; i >= 0; i -= 1) {
+        const sp = this.pendingSpawns[i];
+        sp.delay -= dt;
+        if (sp.delay <= 0) {
+          this.spawnZombie(sp.typeId, sp.worldPos, sp.encounterId, sp.hpMult);
+          this.pendingSpawns.splice(i, 1);
+        }
       }
+    } else if (this.mode === 'campaign' && this.railState !== 'encounter' && this.pendingSpawns.length > 0) {
+      this.pendingSpawns.length = 0;
     }
 
     const walkBob = Math.sin(this.totalSimTime * 7.2) * 0.042 * speedRatio;
